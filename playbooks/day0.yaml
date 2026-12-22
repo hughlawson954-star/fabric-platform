@@ -1,0 +1,50 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/day0.yaml -K
+- name: Generate day-0 (POAP) files for a fabric
+  hosts: localhost
+  gather_facts: false
+  vars:
+    first: "{{ groups['all'] | first }}"
+    fabric_name: "{{ hostvars[first].fabric.name }}"
+
+  tasks:
+    - name: The shared POAP script must already exist (built by the lab's day0.yaml)
+      ansible.builtin.stat:
+        path: /srv/tftp/poap.py
+      register: poap
+
+    - name: Stop if poap.py is missing
+      ansible.builtin.assert:
+        that: poap.stat.exists
+        fail_msg: "/srv/tftp/poap.py not found - run the lab's day0.yaml first"
+
+    - name: Write conf_<hostname>.cfg for every switch with a MAC
+      ansible.builtin.template:
+        src: ../templates/nxos_day0.j2
+        dest: "/srv/tftp/conf_{{ item | lower }}.cfg"
+        mode: "0644"
+      vars:
+        h: "{{ hostvars[item] }}"
+      loop: "{{ groups['all'] }}"
+      when: hostvars[item].mac is defined
+      become: true
+
+    - name: Write this fabric's DHCP reservations (its own file)
+      ansible.builtin.template:
+        src: ../templates/dnsmasq_fabric.j2
+        dest: "/etc/dnsmasq.d/ztp-fabric-{{ fabric_name | lower }}.conf"
+        mode: "0644"
+      become: true
+      register: dhcp
+
+    - name: Check the dnsmasq configuration
+      ansible.builtin.command: dnsmasq --test
+      become: true
+      changed_when: false
+      when: dhcp.changed
+
+    - name: Restart dnsmasq if reservations changed
+      ansible.builtin.systemd:
+        name: dnsmasq
+        state: restarted
+      become: true
+      when: dhcp.changed
