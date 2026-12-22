@@ -1,0 +1,8 @@
+# Generated output and local state
+backups/
+logs/
+__pycache__/
+*.pyc
+*.retry
+.venv/
+.env
