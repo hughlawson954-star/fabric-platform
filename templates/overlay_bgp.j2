@@ -1,0 +1,17 @@
+feature bgp
+feature nv overlay
+nv overlay evpn
+router bgp {{ bgp_asn }}
+  router-id {{ loopback0.split('/')[0] }}
+{% for p in evpn_peers %}
+  neighbor {{ p.ip }}
+    remote-as {{ p.asn }}
+    description {{ p.name }} EVPN
+    update-source loopback0
+    address-family l2vpn evpn
+      send-community
+      send-community extended
+{% if role == 'spine' %}
+      route-reflector-client
+{% endif %}
+{% endfor %}

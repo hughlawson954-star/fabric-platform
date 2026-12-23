@@ -1,0 +1,21 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/overlay.yaml
+- name: Build the EVPN overlay control plane (BGP EVPN)
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: BGP EVPN sessions (spines are route reflectors)
+      cisco.nxos.nxos_config:
+        src: ../templates/overlay_bgp.j2
+      when: fabric.underlay == 'ospf'
+      register: bgp
+
+    - name: BGP lines sent (dry run = lines that WOULD be sent)
+      ansible.builtin.debug:
+        msg: "{{ bgp.updates | default([]) if bgp.updates | default([]) else 'none - already matches' }}"
+      when: fabric.underlay == 'ospf'
+
+    - name: Save config if anything changed
+      cisco.nxos.nxos_config:
+        save_when: always
+      when: bgp.changed

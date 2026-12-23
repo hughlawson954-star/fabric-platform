@@ -31,3 +31,14 @@
         count: 2
       loop: "{{ groups['all'] | difference([inventory_hostname]) | select('in', groups['all'] | map('extract', hostvars) | selectattr('loopback1', 'defined') | map(attribute='inventory_hostname') | list) | list }}"
       when: loopback1 is defined
+
+    - name: Read BGP EVPN session states
+      cisco.nxos.nxos_command:
+        commands: show bgp l2vpn evpn neighbors | include "BGP state"
+      register: evpn
+
+    - name: Every EVPN peer is Established
+      ansible.builtin.assert:
+        that: (evpn.stdout[0] | regex_findall('Established') | length) == (evpn_peers | length)
+        success_msg: "{{ evpn_peers | length }} of {{ evpn_peers | length }} EVPN sessions Established"
+        fail_msg: "Only {{ evpn.stdout[0] | regex_findall('Established') | length }} of {{ evpn_peers | length }} EVPN sessions Established"
