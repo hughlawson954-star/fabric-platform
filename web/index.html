@@ -337,7 +337,9 @@ function files(m){
   ...(s.underlay==='ospf'?[`  bgp_asn: ${s.asn}`,`  ospf_process: ${s.ospf}`,'  ospf_area: 0.0.0.0','  route_reflectors: spines']:[`  spine_asn: ${s.asn}`,`  leaf_asn_first: ${s.leafAsn}`]),
   `  mtu: ${s.mtu}`,`  anycast_gateway_mac: "${s.agw}"`,'',
   'tenant_vrfs:',`  - name: ${s.vrf}`,`    l3vni: ${s.l3vni}`,`    l3vni_vlan: ${s.l3vlan}`,'',
-  'tenant_networks:',...s.nets.flatMap(n=>[`  - vlan: ${n.vlan}`,`    name: ${n.name}`,`    vni: ${n.vni}`,`    vrf: ${s.vrf}`,...(n.gw?[`    gateway: ${n.gw}`]:[])])];
+  'tenant_networks:',...s.nets.flatMap(n=>[`  - vlan: ${n.vlan}`,`    name: ${n.name}`,`    vni: ${n.vni}`,`    vrf: ${s.vrf}`,...(n.gw?[`    gateway: ${n.gw}`]:[]),'    suppress_arp: true']),'',
+  '# Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml',
+  'leaf_tcam_carving:','  - hardware access-list tcam region racl 1024','  - hardware access-list tcam region vpc-convergence 0','  - hardware access-list tcam region arp-ether 256 double-wide'];
  const hv=d=>[`role: ${d.role}`,`mgmt_ip: ${d.mgmt}`,`loopback0: ${d.lo0}/32`,...(d.role==='leaf'?[`loopback1: ${d.lo1}/32`]:[]),`bgp_asn: ${d.asn}`,
   'p2p_links:',...d.links.flatMap(l=>[`  - port: ${l.port}`,`    ip: ${l.ip}/31`,`    peer: ${l.peer}`,`    peer_port: ${l.peerPort}`,`    peer_ip: ${l.peerIp}`,`    peer_asn: ${l.peerAsn}`]),
   'evpn_peers:',...d.evpn.flatMap(p=>[`  - name: ${p.name}`,`    ip: ${p.ip}`,`    asn: ${p.asn}`])];
