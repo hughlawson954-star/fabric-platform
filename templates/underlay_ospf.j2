@@ -1,0 +1,14 @@
+feature ospf
+router ospf {{ fabric.ospf_process }}
+  router-id {{ loopback0.split('/')[0] }}
+interface loopback0
+  ip router ospf {{ fabric.ospf_process }} area {{ fabric.ospf_area }}
+{% if loopback1 is defined %}
+interface loopback1
+  ip router ospf {{ fabric.ospf_process }} area {{ fabric.ospf_area }}
+{% endif %}
+{% for l in p2p_links %}
+interface {{ l.port }}
+  ip ospf network point-to-point
+  ip router ospf {{ fabric.ospf_process }} area {{ fabric.ospf_area }}
+{% endfor %}

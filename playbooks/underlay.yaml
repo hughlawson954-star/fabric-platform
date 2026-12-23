@@ -1,0 +1,76 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/underlay.yaml
+- name: Build the fabric underlay (routed links, loopbacks, OSPF)
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    # ---------- Loopbacks ----------
+    - name: Loopbacks exist and are up
+      cisco.nxos.nxos_interfaces:
+        config:
+          - name: "{{ item.name }}"
+            description: "{{ item.desc }}"
+            enabled: true
+        state: merged
+      loop: "{{ [{'name': 'loopback0', 'desc': 'Router ID and BGP'}] + ([{'name': 'loopback1', 'desc': 'VTEP source'}] if loopback1 is defined else []) }}"
+      register: lo
+
+    - name: Loopback0 address
+      cisco.nxos.nxos_l3_interfaces:
+        config:
+          - name: loopback0
+            ipv4:
+              - address: "{{ loopback0 }}"
+        state: replaced
+      register: lo0
+
+    - name: Loopback1 address (leaves only)
+      cisco.nxos.nxos_l3_interfaces:
+        config:
+          - name: loopback1
+            ipv4:
+              - address: "{{ loopback1 }}"
+        state: replaced
+      when: loopback1 is defined
+      register: lo1
+
+    # ---------- Routed spine-leaf links ----------
+    - name: Fabric links are routed, jumbo MTU, described and up
+      cisco.nxos.nxos_interfaces:
+        config:
+          - name: "{{ item.port }}"
+            description: "to {{ item.peer }} {{ item.peer_port }}"
+            mode: layer3
+            mtu: "{{ fabric.mtu | string }}"
+            enabled: true
+        state: merged
+      loop: "{{ p2p_links }}"
+      register: phys
+
+    - name: Fabric link /31 addresses
+      cisco.nxos.nxos_l3_interfaces:
+        config:
+          - name: "{{ item.port }}"
+            ipv4:
+              - address: "{{ item.ip }}"
+        state: replaced
+      loop: "{{ p2p_links }}"
+      register: l3
+
+    # ---------- OSPF ----------
+    - name: OSPF on loopbacks and links
+      cisco.nxos.nxos_config:
+        src: ../templates/underlay_ospf.j2
+      when: fabric.underlay == 'ospf'
+      register: ospf
+
+    - name: OSPF lines sent (dry run = lines that WOULD be sent)
+      ansible.builtin.debug:
+        msg: "{{ ospf.updates | default([]) if ospf.updates | default([]) else 'none - already matches' }}"
+      when: fabric.underlay == 'ospf'
+
+    # ---------- Save ----------
+    - name: Save config if anything changed
+      cisco.nxos.nxos_config:
+        save_when: always
+      when: lo.changed or lo0.changed or lo1.changed or phys.changed or l3.changed or ospf.changed

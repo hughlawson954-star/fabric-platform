@@ -1,0 +1,33 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/validate_underlay.yaml
+- name: Validate the fabric underlay
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Read OSPF neighbors
+      cisco.nxos.nxos_command:
+        commands: show ip ospf neighbors
+      register: nbr
+      when: fabric.underlay == 'ospf'
+
+    - name: Every fabric link has a FULL OSPF neighbor
+      ansible.builtin.assert:
+        that: (nbr.stdout[0] | regex_findall('FULL') | length) == (p2p_links | length)
+        success_msg: "{{ p2p_links | length }} of {{ p2p_links | length }} OSPF neighbors FULL"
+        fail_msg: "Only {{ nbr.stdout[0] | regex_findall('FULL') | length }} of {{ p2p_links | length }} OSPF neighbors FULL"
+      when: fabric.underlay == 'ospf'
+
+    - name: Loopback0 reaches every other switch's Loopback0
+      cisco.nxos.nxos_ping:
+        dest: "{{ hostvars[item].loopback0.split('/')[0] }}"
+        source: "{{ loopback0.split('/')[0] }}"
+        count: 2
+      loop: "{{ groups['all'] | difference([inventory_hostname]) }}"
+
+    - name: VTEP (Loopback1) reaches every other leaf's VTEP
+      cisco.nxos.nxos_ping:
+        dest: "{{ hostvars[item].loopback1.split('/')[0] }}"
+        source: "{{ loopback1.split('/')[0] }}"
+        count: 2
+      loop: "{{ groups['all'] | difference([inventory_hostname]) | select('in', groups['all'] | map('extract', hostvars) | selectattr('loopback1', 'defined') | map(attribute='inventory_hostname') | list) | list }}"
+      when: loopback1 is defined
