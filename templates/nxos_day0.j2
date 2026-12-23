@@ -6,3 +6,8 @@ vrf context management
 interface mgmt0
   vrf member management
   ip address {{ h.ansible_host }}/24
+{% if h.role | default('') == 'leaf' %}
+{% for line in h.leaf_tcam_carving | default([]) %}
+{{ line }}
+{% endfor %}
+{% endif %}

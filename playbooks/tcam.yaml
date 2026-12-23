@@ -1,0 +1,60 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/tcam.yaml
+# Carves leaf TCAM for ARP suppression. Reloads a leaf ONLY if the region is not active yet,
+# one switch at a time (serial: 1), so the fabric never loses more than one leaf.
+- name: Leaf TCAM carving for ARP suppression
+  hosts: all
+  gather_facts: false
+  serial: 1
+
+  tasks:
+    - name: Carve and reload if needed (leaves only)
+      when: role == 'leaf'
+      block:
+        - name: TCAM region lines
+          cisco.nxos.nxos_config:
+            lines: "{{ leaf_tcam_carving }}"
+            save_when: modified
+
+        - name: Read the active ARP-Ether region
+          cisco.nxos.nxos_command:
+            commands: show hardware access-list tcam region | include arp-ether
+          register: before
+
+        - name: Reload - the region only becomes active after a reload
+          cisco.nxos.nxos_reboot:
+            confirm: true
+          when:
+            - before.stdout[0] is not search('size = +256')
+            - not ansible_check_mode
+          register: reloaded
+
+        - name: Wait for SSH to come back
+          ansible.builtin.wait_for:
+            host: "{{ ansible_host }}"
+            port: 22
+            delay: 120
+            timeout: 1800
+          delegate_to: localhost
+          when: reloaded is changed
+
+        - name: Give NX-OS time to finish starting
+          ansible.builtin.pause:
+            seconds: 90
+          when: reloaded is changed
+
+    - name: Fresh connection (the old one died with the reload)
+      ansible.builtin.meta: reset_connection
+
+    - name: Check the region (leaves only)
+      when: role == 'leaf' and not ansible_check_mode
+      block:
+        - name: Read the ARP-Ether region again
+          cisco.nxos.nxos_command:
+            commands: show hardware access-list tcam region | include arp-ether
+          register: after
+
+        - name: ARP-Ether region is active
+          ansible.builtin.assert:
+            that: after.stdout[0] is search('size = +256')
+            success_msg: "ARP-Ether region active"
+            fail_msg: "ARP-Ether region NOT active: {{ after.stdout[0] }}"

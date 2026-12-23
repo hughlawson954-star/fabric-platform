@@ -22,8 +22,16 @@ tenant_networks:
     vni: 10010
     vrf: TENANT-A
     gateway: 192.168.10.1/24
+    suppress_arp: true
   - vlan: 20
     name: SERVERS
     vni: 10020
     vrf: TENANT-A
     gateway: 192.168.20.1/24
+    suppress_arp: true
+
+# Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml
+leaf_tcam_carving:
+  - hardware access-list tcam region racl 1024
+  - hardware access-list tcam region vpc-convergence 0
+  - hardware access-list tcam region arp-ether 256 double-wide

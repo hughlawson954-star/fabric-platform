@@ -1,0 +1,54 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/tenant.yaml
+- name: Build the tenant on the leaves (VNIs, VRF, anycast gateways, NVE, access ports)
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Leaves only
+      when: role == 'leaf'
+      block:
+        - name: Read the ARP-Ether TCAM region
+          cisco.nxos.nxos_command:
+            commands: show hardware access-list tcam region | include arp-ether
+          register: tcam
+
+        - name: ARP suppression needs the TCAM region
+          ansible.builtin.assert:
+            that: tcam.stdout[0] is search('size = +256')
+            fail_msg: "ARP-Ether TCAM region is not active - run playbooks/tcam.yaml first"
+            quiet: true
+
+        - name: Tenant VLANs, VRF, gateways, NVE and EVPN
+          cisco.nxos.nxos_config:
+            src: ../templates/tenant_leaf.j2
+          register: tenant
+
+        - name: Tenant lines sent (dry run = lines that WOULD be sent)
+          ansible.builtin.debug:
+            msg: "{{ tenant.updates | default([]) if tenant.updates | default([]) else 'none - already matches' }}"
+
+        - name: Host ports - Layer 2, described, up
+          cisco.nxos.nxos_interfaces:
+            config:
+              - name: "{{ item.port }}"
+                description: "{{ item.description }}"
+                mode: layer2
+                enabled: true
+            state: merged
+          loop: "{{ endpoints[inventory_hostname] | default([]) }}"
+          register: ports
+
+        - name: Host ports - access VLAN
+          cisco.nxos.nxos_l2_interfaces:
+            config:
+              - name: "{{ item.port }}"
+                access:
+                  vlan: "{{ item.vlan }}"
+            state: replaced
+          loop: "{{ endpoints[inventory_hostname] | default([]) }}"
+          register: access
+
+        - name: Save config if anything changed
+          cisco.nxos.nxos_config:
+            save_when: always
+          when: tenant.changed or ports.changed or access.changed
