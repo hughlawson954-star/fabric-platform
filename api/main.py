@@ -1,6 +1,7 @@
 """Fabric platform API (Phase 3).
 
-Serves the designer (web/), saves fabrics, runs the fabric playbooks and commits fabric changes to Git.
+Serves the designer (web/) and the operations page (web/ops.html), saves fabrics,
+runs the fabric playbooks, commits fabric changes to Git and reports live switch status.
 Run from the repo root:
     ~/fabapi/bin/uvicorn api.main:app --host 0.0.0.0 --port 8000
 """
@@ -15,6 +16,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+from api.monitor import router as monitor_router
 
 REPO = Path(__file__).resolve().parent.parent
 FABRICS = REPO / "fabrics"
@@ -165,6 +168,10 @@ def commit_fabric(name: str, body: Commit):
         if pushed.returncode:
             result["push_error"] = pushed.stderr.strip()[-1500:]
     return result
+
+
+# Monitoring (Phase 4): read-only switch status over NX-API
+app.include_router(monitor_router)
 
 
 # The designer, served at / (added last so the /api routes take priority)

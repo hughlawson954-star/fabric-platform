@@ -36,7 +36,7 @@ header p{margin:.4em 0 0;max-width:68ch;color:var(--soft)}
  <div class="wrap">
   <h1>Fabric designer</h1>
   <p>Describe a Nexus spine-leaf VXLAN EVPN fabric. The plan, cabling, switch configs and Ansible files update as you type.</p>
-  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a></nav>
+  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a><a href="/ops.html" id="opslink" hidden>Operations</a></nav>
  </div>
 </header>
 
@@ -516,7 +516,7 @@ async function apiCheck(){
  if(!/^https?:$/.test(location.protocol)||location.hostname.endsWith('claude.ai'))return;
  let j;
  try{const r=await fetch('/api/health',{cache:'no-store'});if(!r.ok)return;j=await r.json();if(j.status!=='ok')return}catch(e){return}
- API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('apihost').textContent=location.host;
+ API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('opslink').hidden=false;$('apihost').textContent=location.host;
  if(!j.ansible_found)status('runmsg','ansible-playbook not found on automation1','bad');
  updDeploy();
  if(FM){$('cmsg').value=`${FM.name}: design update from the designer`}
