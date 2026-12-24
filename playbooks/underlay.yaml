@@ -5,12 +5,11 @@
 
   tasks:
     # ---------- Loopbacks ----------
-    - name: Loopbacks exist and are up
+    - name: Loopbacks exist and are described
       cisco.nxos.nxos_interfaces:
         config:
           - name: "{{ item.name }}"
             description: "{{ item.desc }}"
-            enabled: true
         state: merged
       loop: "{{ [{'name': 'loopback0', 'desc': 'Router ID and BGP'}] + ([{'name': 'loopback1', 'desc': 'VTEP source'}] if loopback1 is defined else []) }}"
       register: lo
@@ -21,7 +20,7 @@
           - name: loopback0
             ipv4:
               - address: "{{ loopback0 }}"
-        state: replaced
+        state: merged
       register: lo0
 
     - name: Loopback1 address (leaves only)
@@ -30,7 +29,7 @@
           - name: loopback1
             ipv4:
               - address: "{{ loopback1 }}"
-        state: replaced
+        state: merged
       when: loopback1 is defined
       register: lo1
 
