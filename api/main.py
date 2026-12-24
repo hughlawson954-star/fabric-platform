@@ -1,12 +1,13 @@
 """Fabric platform API (Phase 3).
 
-Serves the designer (web/) and runs the fabric playbooks.
+Serves the designer (web/), saves fabrics, runs the fabric playbooks and commits fabric changes to Git.
 Run from the repo root:
     ~/fabapi/bin/uvicorn api.main:app --host 0.0.0.0 --port 8000
 """
 import asyncio
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -118,6 +119,51 @@ async def run_playbook(name: str, playbook: str, check: bool = True):
             yield f"\n[finished, exit code {rc}]\n"
 
     return StreamingResponse(stream(), media_type="text/plain")
+
+
+# ---------- Git ----------
+def git(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_SSH_COMMAND": "ssh -o BatchMode=yes", "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(["git", *args], cwd=REPO, env=env, capture_output=True, text=True, timeout=timeout)
+
+
+@app.get("/api/git/status")
+def git_status():
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    changes = [line for line in git("status", "--porcelain").stdout.splitlines() if line.strip()]
+    ahead = git("rev-list", "--count", "@{u}..HEAD")
+    return {"branch": branch, "changes": changes,
+            "ahead": int(ahead.stdout.strip()) if ahead.returncode == 0 else None}
+
+
+class Commit(BaseModel):
+    message: str
+    push: bool = False
+
+
+@app.post("/api/fabrics/{name}/commit")
+def commit_fabric(name: str, body: Commit):
+    fabric_dir(name)
+    msg = body.message.strip()
+    if not msg or len(msg) > 200 or "\n" in msg:
+        raise HTTPException(400, "The commit message must be one line of 1-200 characters")
+    rel = f"fabrics/{name}"
+    added = git("add", "--", rel)
+    if added.returncode:
+        raise HTTPException(500, added.stderr.strip())
+    if git("diff", "--cached", "--quiet", "--", rel).returncode == 0:
+        raise HTTPException(409, f"Nothing to commit in {rel}")
+    done = git("commit", "-m", msg, "--", rel)
+    if done.returncode:
+        # e.g. the pre-commit hook refusing an unencrypted vault file
+        raise HTTPException(500, (done.stdout + done.stderr).strip()[-1500:])
+    result = {"commit": git("log", "-1", "--format=%h %s").stdout.strip(), "pushed": False}
+    if body.push:
+        pushed = git("push", "-u", "origin", "HEAD", timeout=90)
+        result["pushed"] = pushed.returncode == 0
+        if pushed.returncode:
+            result["push_error"] = pushed.stderr.strip()[-1500:]
+    return result
 
 
 # The designer, served at / (added last so the /api routes take priority)

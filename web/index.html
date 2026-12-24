@@ -36,7 +36,7 @@ header p{margin:.4em 0 0;max-width:68ch;color:var(--soft)}
  <div class="wrap">
   <h1>Fabric designer</h1>
   <p>Describe a Nexus spine-leaf VXLAN EVPN fabric. The plan, cabling, switch configs and Ansible files update as you type.</p>
-  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a></nav>
+  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a></nav>
  </div>
 </header>
 
@@ -204,6 +204,71 @@ pre.code{background:var(--card);border:1px solid var(--line);border-radius:8px;p
  </div>
 </section>
 
+<style>
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.warn{border-color:var(--claret);color:var(--claret)}
+.btn.warn.fill{background:var(--claret);color:#fff}
+.status{font-size:14px;font-weight:600}
+.status.good{color:var(--teal)}.status.bad{color:var(--claret)}
+#deploy h3{font-size:20px;margin:22px 0 10px}
+pre.out{white-space:pre-wrap;min-height:160px}
+.diff .add{color:var(--teal)}.diff .del{color:var(--claret)}
+.confirm{border:2px solid var(--claret);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+.confirm p{margin:0 0 10px}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}
+.chk input{width:22px;min-height:22px;height:22px;margin:0}
+#gitchanges{margin-bottom:10px}
+</style>
+<section id="deploy" class="band sec" hidden>
+ <div class="wrap">
+  <h2>Save and deploy</h2>
+  <p class="lead">Connected to the platform API on <b id="apihost"></b>. <b>Save</b> writes this design to <code>fabrics/<span id="fabname"></span>/</code> on automation1: the inventory, <code>fabric.yaml</code> and host_vars only. Connection, vault and endpoints files are never touched. <b>Dry run</b> shows what a playbook would change; <b>Deploy</b> applies it. Keep this page open while a playbook runs.</p>
+
+  <h3>1. Save the design</h3>
+  <div class="tools">
+   <button type="button" class="btn" id="review">Review changes</button>
+   <button type="button" class="btn" id="loadmacs">Load MACs from automation1</button>
+   <span class="status" id="savemsg"></span>
+  </div>
+  <div id="diffbox" hidden>
+   <pre class="code diff" id="diff"></pre>
+   <div class="tools" style="margin-top:10px">
+    <button type="button" class="btn fill" id="dosave">Save to automation1</button>
+    <button type="button" class="btn" id="cancelsave">Cancel</button>
+   </div>
+  </div>
+
+  <h3>2. Commit to Git</h3>
+  <p class="note" id="gitinfo">Reading Git status...</p>
+  <pre class="code" id="gitchanges" hidden></pre>
+  <div class="tools">
+   <label style="flex:1 1 340px"><span>Commit message</span><input id="cmsg" maxlength="200"></label>
+   <label class="chk"><input type="checkbox" id="cpush" checked>Push to GitHub</label>
+   <button type="button" class="btn fill" id="commitbtn">Commit</button>
+  </div>
+  <p class="status" id="commitmsg"></p>
+
+  <h3>3. Run a playbook</h3>
+  <div class="tools">
+   <label><span>Playbook</span><select id="pb">
+    <option value="underlay">underlay: loopbacks, links, OSPF</option>
+    <option value="overlay">overlay: BGP EVPN</option>
+    <option value="tcam">tcam: leaf TCAM carving (may reload leaves)</option>
+    <option value="tenant">tenant: VNIs, VRF, gateways, NVE, host ports</option>
+    <option value="validate">validate: read-only checks</option>
+   </select></label>
+   <button type="button" class="btn" id="dry">Dry run</button>
+   <button type="button" class="btn warn fill" id="deploybtn">Deploy</button>
+   <span class="status" id="runmsg"></span>
+  </div>
+  <div class="confirm" id="confirmbox" hidden>
+   <p id="confirmtext"></p>
+   <div class="row"><button type="button" class="btn warn fill" id="yes">Yes, deploy</button><button type="button" class="btn" id="no">Cancel</button></div>
+  </div>
+  <pre class="code out" id="out">Playbook output appears here.</pre>
+ </div>
+</section>
+
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -343,6 +408,9 @@ function files(m){
  const hv=d=>[`role: ${d.role}`,`mgmt_ip: ${d.mgmt}`,`loopback0: ${d.lo0}/32`,...(d.role==='leaf'?[`loopback1: ${d.lo1}/32`]:[]),`bgp_asn: ${d.asn}`,
   'p2p_links:',...d.links.flatMap(l=>[`  - port: ${l.port}`,`    ip: ${l.ip}/31`,`    peer: ${l.peer}`,`    peer_port: ${l.peerPort}`,`    peer_ip: ${l.peerIp}`,`    peer_asn: ${l.peerAsn}`]),
   'evpn_peers:',...d.evpn.flatMap(p=>[`  - name: ${p.name}`,`    ip: ${p.ip}`,`    asn: ${p.asn}`])];
+ const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/fabric.yaml`]:gv.join('\n')+'\n'};
+ m.all.forEach(d=>fm[`host_vars/${d.name}.yaml`]=hv(d).join('\n')+'\n');
+ FM={name:slug(s.name),files:fm};
  o.push(`# Fabric ${s.name}: ${m.nS} spines, ${m.nL} leaves, ${s.underlay==='ospf'?'OSPF underlay + iBGP EVPN':'eBGP underlay + eBGP EVPN'}`,
   '# Generated by Fabric designer. Paste at the automation1 prompt in ~/lab/fabric-platform',
   `mkdir -p ${dir}/group_vars/${g} ${dir}/host_vars`,'',
@@ -386,9 +454,11 @@ function render(){
  if(!names.includes(s.sel))s.sel=m.lf[0]?.name||names[0];
  sel.innerHTML=names.map(n=>`<option${n===s.sel?' selected':''}>${esc(n)}</option>`).join('');
  const ok=!m.err.length;
+ if(!ok)FM=null;
  $('cfg').textContent=ok?cfg(m.all.find(d=>d.name===s.sel)):'Fix the design issues above to see the config.';
  $('script').textContent=ok?files(m):'Fix the design issues above to generate the files.';
  $('copycfg').disabled=$('copyall').disabled=!ok;
+ if(API){$('diffbox').hidden=true;updDeploy()}
  $('u-ospf').setAttribute('aria-pressed',s.underlay==='ospf');$('u-ebgp').setAttribute('aria-pressed',s.underlay==='ebgp');
  $('leafasnwrap').style.display=m.ebgp?'':'none';$('asnlabel').textContent=m.ebgp?'Spine AS':'BGP AS';
  $('unote').textContent=m.ebgp?'Each leaf has its own AS. Underlay and EVPN both run eBGP; spines keep all route targets and leaves rewrite the AS in route targets.':'OSPF area 0 carries loopbacks. iBGP EVPN with the spines as route reflectors.';
@@ -428,6 +498,136 @@ $('copycfg').addEventListener('click',()=>copy('cfg','cfgmsg'));
 $('copyall').addEventListener('click',()=>copy('script','allmsg'));
 const ro=new ResizeObserver(()=>M&&draw(M));ro.observe($('topo'));
 
+// ---------- platform API (only when the page is served by automation1) ----------
+let API=false,RUN=false,FM=null,GITN=0;
+const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
+async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
+async function apiCheck(){
+ if(!/^https?:$/.test(location.protocol)||location.hostname.endsWith('claude.ai'))return;
+ let j;
+ try{const r=await fetch('/api/health',{cache:'no-store'});if(!r.ok)return;j=await r.json();if(j.status!=='ok')return}catch(e){return}
+ API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('apihost').textContent=location.host;
+ if(!j.ansible_found)status('runmsg','ansible-playbook not found on automation1','bad');
+ updDeploy();
+ if(FM){$('cmsg').value=`${FM.name}: design update from the designer`}
+ if(FM&&!Object.values(S.macs).some(Boolean))loadMacs();
+ gitRefresh();
+}
+function updDeploy(){
+ $('fabname').textContent=FM?FM.name:'(fix the design first)';
+ const pb=$('pb').value;
+ $('review').disabled=$('loadmacs').disabled=!FM||RUN;
+ $('dosave').disabled=!FM||RUN;
+ $('dry').disabled=!FM||RUN||pb==='validate';
+ $('deploybtn').disabled=!FM||RUN;
+ $('commitbtn').disabled=!FM||RUN||!GITN;
+ $('deploybtn').textContent=pb==='validate'?'Run checks':'Deploy';
+}
+async function review(){
+ if(!FM)return;
+ status('savemsg','Comparing with automation1...');
+ let cur={};
+ const r=await fetch(`/api/fabrics/${FM.name}`,{cache:'no-store'});
+ if(r.ok)cur=(await r.json()).files;
+ else if(r.status!==404){status('savemsg',await errText(r),'bad');return}
+ const L=[];let n=0;
+ for(const[p,t]of Object.entries(FM.files)){
+  const old=cur[p];
+  if(old===undefined){L.push(`<b>${esc(p)}</b>  new file`);n++;continue}
+  if(old===t){L.push(`${esc(p)}  unchanged`);continue}
+  n++;L.push(`<b>${esc(p)}</b>  changed`);
+  const a=old.split('\n'),b=t.split('\n'),A=new Set(a),B=new Set(b);
+  a.filter(x=>x&&!B.has(x)).forEach(x=>L.push(`<span class="del">  - ${esc(x)}</span>`));
+  b.filter(x=>x&&!A.has(x)).forEach(x=>L.push(`<span class="add">  + ${esc(x)}</span>`));
+ }
+ Object.keys(cur).filter(p=>p.startsWith('host_vars/')&&!(p in FM.files)).forEach(p=>L.push(`${esc(p)}  on automation1 but not in this design (left as it is)`));
+ $('diff').innerHTML=L.join('\n');$('diffbox').hidden=false;$('dosave').disabled=!n;
+ status('savemsg',n?`${n} file(s) to write. Check the - and + lines, then save.`:'Nothing to save: automation1 already matches this design.',n?'':'good');
+}
+async function doSave(){
+ if(!FM||RUN)return;
+ const r=await fetch(`/api/fabrics/${FM.name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:FM.files})});
+ if(!r.ok){status('savemsg',await errText(r),'bad');return}
+ const j=await r.json();$('diffbox').hidden=true;
+ status('savemsg',`Saved ${j.saved.length} files. Commit them in step 2.`,'good');
+ gitRefresh();
+}
+async function loadMacs(){
+ if(!FM)return;
+ const r=await fetch(`/api/fabrics/${FM.name}`,{cache:'no-store'});
+ if(!r.ok){status('savemsg',r.status===404?'No saved fabric with this name on automation1 yet':await errText(r),'bad');return}
+ const inv=(await r.json()).files['inventory.yaml']||'',found={};let host=null;
+ for(const line of inv.split('\n')){
+  let x=line.match(/^\s+([A-Za-z0-9_.-]+):\s*$/);if(x){host=x[1];continue}
+  x=line.match(/^\s+mac:\s*"?([0-9a-fA-F:.]+)"?/);if(x&&host)found[host]=x[1];
+ }
+ let n=0;for(const d of model().all)if(found[d.name]){S.macs[mkey(d)]=found[d.name];n++}
+ renderMacs();render();
+ status('savemsg',n?`Loaded ${n} MAC address(es) from automation1`:'No MAC addresses found for these switch names',n?'good':'bad');
+}
+async function gitRefresh(){
+ let g;
+ try{const r=await fetch('/api/git/status',{cache:'no-store'});if(!r.ok)throw 0;g=await r.json()}catch(e){$('gitinfo').textContent='Git status is not available.';return}
+ const pre=FM?`fabrics/${FM.name}/`:'\u0000';
+ const mine=g.changes.filter(l=>l.slice(3).startsWith(pre)),other=g.changes.length-mine.length;
+ $('gitinfo').textContent=`Branch ${g.branch}. `
+  +(mine.length?`${mine.length} uncommitted change(s) in ${pre}:`:`No uncommitted changes in ${FM?pre:'this fabric'}.`)
+  +(other?` ${other} other uncommitted file(s) in the repo are left out of this commit.`:'')
+  +(g.ahead?` ${g.ahead} commit(s) not pushed to GitHub yet.`:'');
+ $('gitchanges').textContent=mine.join('\n');$('gitchanges').hidden=!mine.length;
+ GITN=mine.length;updDeploy();
+}
+async function commit(){
+ if(!FM||RUN)return;
+ const msg=$('cmsg').value.trim(),push=$('cpush').checked;
+ if(!msg){status('commitmsg','Write a commit message first','bad');return}
+ $('commitbtn').disabled=true;status('commitmsg','Committing...');
+ try{
+  const r=await fetch(`/api/fabrics/${FM.name}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push})});
+  if(!r.ok){status('commitmsg',await errText(r),'bad');return}
+  const j=await r.json();
+  if(!push)status('commitmsg',`Committed ${j.commit}`,'good');
+  else if(j.pushed)status('commitmsg',`Committed ${j.commit} and pushed to GitHub`,'good');
+  else status('commitmsg',`Committed ${j.commit}, but the push failed: ${j.push_error||'unknown error'}`,'bad');
+ }catch(e){status('commitmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{gitRefresh()}
+}
+function summary(t){
+ let c=0,f=0,u=0,h=0;
+ for(const x of t.matchAll(/:\s*ok=\d+\s+changed=(\d+)\s+unreachable=(\d+)\s+failed=(\d+)/g)){c+=+x[1];u+=+x[2];f+=+x[3];h++}
+ return h?` (${h} switches: changed ${c}, failed ${f}, unreachable ${u})`:'';
+}
+async function run(check){
+ if(RUN||!FM)return;
+ const pb=$('pb').value,out=$('out');
+ RUN=true;updDeploy();$('confirmbox').hidden=true;out.textContent='';
+ status('runmsg',`${check?'Dry run':'Running'}: ${pb}...`);
+ try{
+  const r=await fetch(`/api/fabrics/${FM.name}/run/${pb}?check=${check}`,{method:'POST'});
+  if(!r.ok){status('runmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('runmsg',(code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`)+summary(out.textContent),code==='0'?'good':'bad');
+ }catch(e){status('runmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('review').addEventListener('click',review);
+$('commitbtn').addEventListener('click',commit);
+$('dosave').addEventListener('click',doSave);
+$('cancelsave').addEventListener('click',()=>{$('diffbox').hidden=true;status('savemsg','')});
+$('loadmacs').addEventListener('click',loadMacs);
+$('pb').addEventListener('change',()=>{$('confirmbox').hidden=true;updDeploy()});
+$('dry').addEventListener('click',()=>run(true));
+$('deploybtn').addEventListener('click',()=>{
+ const pb=$('pb').value;
+ if(pb==='validate'){run(false);return}
+ $('confirmtext').innerHTML=`Deploy <b>${esc(pb)}</b> to fabric <b>${esc(FM.name)}</b>? This changes the switches. Run a dry run first if you haven't.`+(pb==='tcam'?' Leaves whose TCAM region is not active yet will <b>reload</b>, one at a time.':'');
+ $('confirmbox').hidden=false;
+});
+$('yes').addEventListener('click',()=>run(false));
+$('no').addEventListener('click',()=>{$('confirmbox').hidden=true});
+
 // ---------- start ----------
 function start(d){
  S=Object.assign(def(),load()||{},d&&d.state||{});
@@ -437,6 +637,7 @@ function start(d){
 }
 const h=window.claude?.hot;
 h?.ready?h.ready(start):start(h?.data??{});
+apiCheck();
 }
 </script>
 </body>
