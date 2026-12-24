@@ -1,0 +1,13 @@
+[Unit]
+Description=Fabric platform API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hugh
+WorkingDirectory=/home/hugh/lab/fabric-platform
+ExecStart=/home/hugh/fabapi/bin/uvicorn api.main:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
