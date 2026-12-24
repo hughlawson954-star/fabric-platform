@@ -251,6 +251,7 @@ pre.out{white-space:pre-wrap;min-height:160px}
   <h3>3. Run a playbook</h3>
   <div class="tools">
    <label><span>Playbook</span><select id="pb">
+    <option value="day0">day0: POAP files and DHCP reservations on automation1</option>
     <option value="underlay">underlay: loopbacks, links, OSPF</option>
     <option value="overlay">overlay: BGP EVPN</option>
     <option value="tcam">tcam: leaf TCAM carving (may reload leaves)</option>
@@ -623,6 +624,7 @@ $('deploybtn').addEventListener('click',()=>{
  const pb=$('pb').value;
  if(pb==='validate'){run(false);return}
  $('confirmtext').innerHTML=`Deploy <b>${esc(pb)}</b> to fabric <b>${esc(FM.name)}</b>? This changes the switches. Run a dry run first if you haven't.`+(pb==='tcam'?' Leaves whose TCAM region is not active yet will <b>reload</b>, one at a time.':'');
+ if(pb==='day0')$('confirmtext').innerHTML=`Write the POAP configs and DHCP reservations for fabric <b>${esc(FM.name)}</b> on automation1? The switches are not touched: a switch only uses these files when it boots with no configuration. Save the design first, so day 0 uses the MACs and addresses shown here.`;
  $('confirmbox').hidden=false;
 });
 $('yes').addEventListener('click',()=>run(false));

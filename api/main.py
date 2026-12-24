@@ -21,8 +21,9 @@ FABRICS = REPO / "fabrics"
 NETAUTO_BIN = Path.home() / "netauto" / "bin"
 ANSIBLE = NETAUTO_BIN / "ansible-playbook"
 
-# Playbooks the API may run (day0 needs sudo, so it is not here)
-PLAYBOOKS = ["underlay", "overlay", "tcam", "tenant", "validate"]
+# Playbooks the API may run. day0 needs no sudo: it writes only to /srv/tftp and
+# /srv/fabric-dhcp, which hugh owns (one-time setup), and checks every name, MAC and IP first.
+PLAYBOOKS = ["day0", "underlay", "overlay", "tcam", "tenant", "validate"]
 
 # Fabric names: lower case, digits, - and _
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")

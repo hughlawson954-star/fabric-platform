@@ -1,10 +1,19 @@
-# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/day0.yaml -K
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/day0.yaml
+#
+# Writes, for every switch with a MAC in the inventory:
+#   /srv/tftp/conf_<hostname>.cfg      the POAP config the switch downloads on first boot
+#   /srv/fabric-dhcp/<fabric>.hosts    its DHCP reservation (MAC, management IP, hostname)
+#
+# No sudo needed: hugh owns both folders (one-time setup), and dnsmasq reads
+# /srv/fabric-dhcp as a dhcp-hostsdir, picking up new and changed reservations by itself.
+# A REMOVED reservation only disappears after: sudo systemctl restart dnsmasq
 - name: Generate day-0 (POAP) files for a fabric
   hosts: localhost
   gather_facts: false
   vars:
     first: "{{ groups['all'] | first }}"
-    fabric_name: "{{ hostvars[first].fabric.name }}"
+    fabric_name: "{{ hostvars[first].fabric.name | lower }}"
+    switches: "{{ groups['all'] | map('extract', hostvars) | selectattr('mac', 'defined') | map(attribute='inventory_hostname') | list }}"
 
   tasks:
     - name: The shared POAP script must already exist (built by the lab's day0.yaml)
@@ -16,6 +25,45 @@
       ansible.builtin.assert:
         that: poap.stat.exists
         fail_msg: "/srv/tftp/poap.py not found - run the lab's day0.yaml first"
+        quiet: true
+
+    - name: Read the two output folders
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /srv/tftp
+        - /srv/fabric-dhcp
+      register: folders
+
+    - name: Both folders exist and are writable without sudo
+      ansible.builtin.assert:
+        that: item.stat.exists and item.stat.writeable
+        fail_msg: "{{ item.item }} is missing or not writable - do the one-time setup in the manual"
+        quiet: true
+      loop: "{{ folders.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Check every switch's name, MAC and management IP (nothing is written if one is wrong)
+      ansible.builtin.assert:
+        that:
+          - item is match('^[A-Za-z0-9-]{1,63}$')
+          - hostvars[item].mac | lower is match('^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+          - hostvars[item].ansible_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
+        fail_msg: "{{ item }}: the name, MAC ({{ hostvars[item].mac }}) or IP ({{ hostvars[item].ansible_host }}) is not valid"
+        quiet: true
+      loop: "{{ switches }}"
+
+    - name: No two switches share a MAC or an IP
+      ansible.builtin.assert:
+        that:
+          - macs | length == macs | unique | length
+          - ips | length == ips | unique | length
+        fail_msg: "Two switches have the same MAC or management IP"
+        quiet: true
+      vars:
+        macs: "{{ switches | map('extract', hostvars, 'mac') | map('lower') | list }}"
+        ips: "{{ switches | map('extract', hostvars, 'ansible_host') | list }}"
 
     - name: Write conf_<hostname>.cfg for every switch with a MAC
       ansible.builtin.template:
@@ -24,27 +72,17 @@
         mode: "0644"
       vars:
         h: "{{ hostvars[item] }}"
-      loop: "{{ groups['all'] }}"
-      when: hostvars[item].mac is defined
-      become: true
+      loop: "{{ switches }}"
 
-    - name: Write this fabric's DHCP reservations (its own file)
+    - name: Write this fabric's DHCP reservations
       ansible.builtin.template:
-        src: ../templates/dnsmasq_fabric.j2
-        dest: "/etc/dnsmasq.d/ztp-fabric-{{ fabric_name | lower }}.conf"
+        src: ../templates/fabric_dhcp_hosts.j2
+        dest: "/srv/fabric-dhcp/{{ fabric_name }}.hosts"
         mode: "0644"
-      become: true
       register: dhcp
 
-    - name: Check the dnsmasq configuration
-      ansible.builtin.command: dnsmasq --test
-      become: true
-      changed_when: false
-      when: dhcp.changed
-
-    - name: Restart dnsmasq if reservations changed
-      ansible.builtin.systemd:
-        name: dnsmasq
-        state: restarted
-      become: true
-      when: dhcp.changed
+    - name: What happens next
+      ansible.builtin.debug:
+        msg: >-
+          {{ switches | length }} switches written. dnsmasq picks up new and changed reservations by itself.
+          If you REMOVED a switch, run: sudo systemctl restart dnsmasq
