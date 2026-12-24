@@ -12,7 +12,7 @@ fabric:
   anycast_gateway_mac: "0000.2222.3333"
 
 tenant_vrfs:
-  - name: ENANT-A
+  - name: TENANT-A
     l3vni: 50000
     l3vni_vlan: 3000
 
@@ -20,13 +20,13 @@ tenant_networks:
   - vlan: 10
     name: USERS
     vni: 10010
-    vrf: ENANT-A
+    vrf: TENANT-A
     gateway: 192.168.10.1/24
     suppress_arp: true
   - vlan: 20
     name: SERVERS
     vni: 10020
-    vrf: ENANT-A
+    vrf: TENANT-A
     gateway: 192.168.20.1/24
     suppress_arp: true
 
