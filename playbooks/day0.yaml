@@ -3,6 +3,7 @@
 # Writes, for every switch with a MAC in the inventory:
 #   /srv/tftp/conf_<hostname>.cfg      the POAP config the switch downloads on first boot
 #   /srv/fabric-dhcp/<fabric>.hosts    its DHCP reservation (MAC, management IP, hostname)
+# and removes each switch's saved SSH key, so a switch rebuilt by POAP (new key) is accepted.
 #
 # No sudo needed: hugh owns both folders (one-time setup), and dnsmasq reads
 # /srv/fabric-dhcp as a dhcp-hostsdir, picking up new and changed reservations by itself.
@@ -73,6 +74,13 @@
       vars:
         h: "{{ hostvars[item] }}"
       loop: "{{ switches }}"
+
+    - name: Forget each switch's saved SSH key (a rebuilt switch has a new one)
+      ansible.builtin.known_hosts:
+        name: "{{ hostvars[item].ansible_host }}"
+        state: absent
+      loop: "{{ switches }}"
+      changed_when: false   # housekeeping: keys are saved again on the next connection
 
     - name: Write this fabric's DHCP reservations
       ansible.builtin.template:

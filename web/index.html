@@ -218,6 +218,10 @@ pre.out{white-space:pre-wrap;min-height:160px}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}
 .chk input{width:22px;min-height:22px;height:22px;margin:0}
 #gitchanges{margin-bottom:10px}
+#risks{margin-bottom:10px}
+#risks h4{margin:0 0 6px;font-size:16px;color:var(--claret)}
+#risks ul{margin:0 0 10px;padding-left:20px}
+#risks li{margin-bottom:4px}
 </style>
 <section id="deploy" class="band sec" hidden>
  <div class="wrap">
@@ -231,6 +235,11 @@ pre.out{white-space:pre-wrap;min-height:160px}
    <span class="status" id="savemsg"></span>
   </div>
   <div id="diffbox" hidden>
+   <div class="confirm" id="risks" hidden>
+    <h4>Check these changes before saving</h4>
+    <ul id="risklist"></ul>
+    <label class="chk"><input type="checkbox" id="riskok">I have read these warnings and want to save anyway</label>
+   </div>
    <pre class="code diff" id="diff"></pre>
    <div class="tools" style="margin-top:10px">
     <button type="button" class="btn fill" id="dosave">Save to automation1</button>
@@ -500,7 +509,7 @@ $('copyall').addEventListener('click',()=>copy('script','allmsg'));
 const ro=new ResizeObserver(()=>M&&draw(M));ro.observe($('topo'));
 
 // ---------- platform API (only when the page is served by automation1) ----------
-let API=false,RUN=false,FM=null,GITN=0;
+let API=false,RUN=false,FM=null,GITN=0,CHANGED=0;
 const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
 async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
 async function apiCheck(){
@@ -518,11 +527,84 @@ function updDeploy(){
  $('fabname').textContent=FM?FM.name:'(fix the design first)';
  const pb=$('pb').value;
  $('review').disabled=$('loadmacs').disabled=!FM||RUN;
- $('dosave').disabled=!FM||RUN;
+ updSave();
  $('dry').disabled=!FM||RUN||pb==='validate';
  $('deploybtn').disabled=!FM||RUN;
  $('commitbtn').disabled=!FM||RUN||!GITN;
  $('deploybtn').textContent=pb==='validate'?'Run checks':'Deploy';
+}
+// A tiny reader for the flat YAML the designer writes (sections, simple dicts, lists of dicts)
+const unq=v=>String(v).trim().replace(/^"(.*)"$/,'$1').replace(/^'(.*)'$/,'$1');
+function yamlBits(t){
+ const out={};let sec=null,item=null;
+ for(const raw of (t||'').split('\n')){
+  if(!raw.trim()||raw.trim().startsWith('#'))continue;
+  let m=raw.match(/^([A-Za-z0-9_]+):\s*(.*)$/);
+  if(m){sec=m[1];item=null;out[sec]=m[2]===''?undefined:unq(m[2]);continue}
+  if(!sec)continue;
+  m=raw.match(/^  - ([A-Za-z0-9_]+):\s*(.*)$/);
+  if(m){if(!Array.isArray(out[sec]))out[sec]=[];item={[m[1]]:unq(m[2])};out[sec].push(item);continue}
+  m=raw.match(/^( +)([A-Za-z0-9_]+):\s*(.*)$/);
+  if(!m)continue;
+  if(item&&m[1].length>=4)item[m[2]]=unq(m[3]);
+  else if(m[1].length===2){if(!out[sec]||typeof out[sec]!=='object'||Array.isArray(out[sec]))out[sec]={};out[sec][m[2]]=unq(m[3])}
+ }
+ return out;
+}
+// Switches in an inventory: {name: {ansible_host, mac}}
+function invHosts(t){
+ const H={};let cur=null;
+ for(const raw of (t||'').split('\n')){
+  let m=raw.match(/^\s+([A-Za-z0-9_.-]+):\s*$/);if(m){cur=m[1];continue}
+  m=raw.match(/^\s+(ansible_host|mac):\s*(.+)$/);
+  if(m&&cur){(H[cur]=H[cur]||{})[m[1]]=unq(m[2])}
+ }
+ for(const k of Object.keys(H))if(!H[k].ansible_host)delete H[k];
+ return H;
+}
+// Changes the playbooks cannot simply apply: renames, removals, moves
+function risks(cur){
+ const W=[],e=esc,fk=Object.keys(FM.files).find(p=>p.endsWith('/fabric.yaml'));
+ if(fk&&cur[fk]){
+  const o=yamlBits(cur[fk]),n=yamlBits(FM.files[fk]),of=o.fabric||{},nf=n.fabric||{};
+  for(const k of ['underlay','bgp_asn','spine_asn','leaf_asn_first','ospf_process','anycast_gateway_mac','mtu'])
+   if(of[k]!==undefined&&nf[k]!==undefined&&of[k]!==nf[k])
+    W.push(`Fabric setting <b>${e(k)}</b> changes from <b>${e(of[k])}</b> to <b>${e(nf[k])}</b>. This affects every switch, and the playbooks do not remove the old value.`);
+  const ov=o.tenant_vrfs||[],nv=n.tenant_vrfs||[];
+  for(const v of ov){
+   const same=nv.find(x=>x.name===v.name);
+   if(!same){
+    const ren=nv.find(x=>x.l3vni===v.l3vni);
+    W.push(ren
+     ?`VRF <b>${e(v.name)}</b> is renamed to <b>${e(ren.name)}</b> (L3 VNI ${e(v.l3vni)}). The old VRF stays on the leaves and keeps VNI ${e(v.l3vni)}, which breaks routing: remove the old VRF from the leaves first, then deploy tenant twice.`
+     :`VRF <b>${e(v.name)}</b> is removed from the design. The playbooks do not delete it from the switches.`);
+   }else{
+    if(same.l3vni!==v.l3vni)W.push(`VRF <b>${e(v.name)}</b>: L3 VNI changes from ${e(v.l3vni)} to ${e(same.l3vni)}. The old VNI stays on nve1.`);
+    if(same.l3vni_vlan!==v.l3vni_vlan)W.push(`VRF <b>${e(v.name)}</b>: L3 VNI VLAN changes from ${e(v.l3vni_vlan)} to ${e(same.l3vni_vlan)}. The old VLAN and its interface stay on the leaves.`);
+   }
+  }
+  const on=o.tenant_networks||[],nn=n.tenant_networks||[];
+  for(const x of on){
+   const y=nn.find(z=>z.vlan===x.vlan);
+   if(!y){W.push(`Network <b>VLAN ${e(x.vlan)}</b> (${e(x.name)}, VNI ${e(x.vni)}) is removed from the design. The playbooks do not delete it from the switches.`);continue}
+   if(y.vni!==x.vni)W.push(`<b>VLAN ${e(x.vlan)}</b>: VNI changes from ${e(x.vni)} to ${e(y.vni)}. The old VNI stays on nve1.`);
+   if(y.vrf!==x.vrf)W.push(`<b>VLAN ${e(x.vlan)}</b> moves from VRF ${e(x.vrf)} to ${e(y.vrf)}. NX-OS removes the gateway address when an interface changes VRF: deploy tenant twice.`);
+   if((y.gateway||'')!==(x.gateway||''))W.push(`<b>VLAN ${e(x.vlan)}</b>: gateway changes from ${e(x.gateway||'none')} to ${e(y.gateway||'none')}. Hosts in this VLAN use it as their default gateway.`);
+  }
+ }
+ const oi=invHosts(cur['inventory.yaml']),ni=invHosts(FM.files['inventory.yaml']);
+ for(const[h,a]of Object.entries(oi)){
+  const b=ni[h];
+  if(!b){W.push(`Switch <b>${e(h)}</b> is no longer in the design. The playbooks stop managing it; its configuration stays on the switch.`);continue}
+  if(a.ansible_host!==b.ansible_host)W.push(`Switch <b>${e(h)}</b>: management address changes from ${e(a.ansible_host)} to ${e(b.ansible_host)}. The switch keeps its old address until it is rebuilt, so Ansible will lose contact with it.`);
+  if(a.mac&&!b.mac)W.push(`Switch <b>${e(h)}</b>: its POAP MAC address is removed, so day 0 will no longer build it. Use <b>Load MACs from automation1</b> if this is not intended.`);
+  else if(a.mac&&b.mac&&a.mac.toLowerCase()!==b.mac.toLowerCase())W.push(`Switch <b>${e(h)}</b>: POAP MAC changes from ${e(a.mac)} to ${e(b.mac)}. Check it against the switch's mgmt0 in GNS3.`);
+ }
+ return W;
+}
+function updSave(){
+ const needOk=!$('risks').hidden;
+ $('dosave').disabled=!FM||RUN||!CHANGED||(needOk&&!$('riskok').checked);
 }
 async function review(){
  if(!FM)return;
@@ -542,8 +624,11 @@ async function review(){
   b.filter(x=>x&&!A.has(x)).forEach(x=>L.push(`<span class="add">  + ${esc(x)}</span>`));
  }
  Object.keys(cur).filter(p=>p.startsWith('host_vars/')&&!(p in FM.files)).forEach(p=>L.push(`${esc(p)}  on automation1 but not in this design (left as it is)`));
- $('diff').innerHTML=L.join('\n');$('diffbox').hidden=false;$('dosave').disabled=!n;
- status('savemsg',n?`${n} file(s) to write. Check the - and + lines, then save.`:'Nothing to save: automation1 already matches this design.',n?'':'good');
+ $('diff').innerHTML=L.join('\n');$('diffbox').hidden=false;CHANGED=n;
+ const W=n?risks(cur):[];
+ $('risklist').innerHTML=W.map(w=>`<li>${w}</li>`).join('');$('risks').hidden=!W.length;$('riskok').checked=false;
+ updSave();
+ status('savemsg',n?(W.length?`${n} file(s) to write, with ${W.length} warning(s). Read them before saving.`:`${n} file(s) to write. Check the - and + lines, then save.`):'Nothing to save: automation1 already matches this design.',n?(W.length?'bad':''):'good');
 }
 async function doSave(){
  if(!FM||RUN)return;
@@ -616,6 +701,7 @@ async function run(check){
 $('review').addEventListener('click',review);
 $('commitbtn').addEventListener('click',commit);
 $('dosave').addEventListener('click',doSave);
+$('riskok').addEventListener('change',updSave);
 $('cancelsave').addEventListener('click',()=>{$('diffbox').hidden=true;status('savemsg','')});
 $('loadmacs').addEventListener('click',loadMacs);
 $('pb').addEventListener('change',()=>{$('confirmbox').hidden=true;updDeploy()});
