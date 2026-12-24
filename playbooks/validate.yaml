@@ -42,3 +42,42 @@
         that: (evpn.stdout[0] | regex_findall('Established') | length) == (evpn_peers | length)
         success_msg: "{{ evpn_peers | length }} of {{ evpn_peers | length }} EVPN sessions Established"
         fail_msg: "Only {{ evpn.stdout[0] | regex_findall('Established') | length }} of {{ evpn_peers | length }} EVPN sessions Established"
+
+    - name: Tenant / NVE checks (leaves only)
+      when: role == 'leaf'
+      block:
+        - name: Read NVE VNIs and peers
+          cisco.nxos.nxos_command:
+            commands:
+              - show nve vni
+              - show nve peers
+          register: nve
+
+        - name: Every L2 VNI is Up (and has ARP suppression where set)
+          ansible.builtin.assert:
+            that: >-
+              nve.stdout[0] is search('nve1 +' ~ item.vni ~ ' +UnicastBGP +Up .*'
+              ~ ('SA' if item.suppress_arp | default(false) else ''))
+            success_msg: "VNI {{ item.vni }} Up"
+            fail_msg: "VNI {{ item.vni }} is not Up (or ARP suppression is off) - after a reload, run tenant.yaml"
+            quiet: true
+          loop: "{{ tenant_networks }}"
+          loop_control:
+            label: "VNI {{ item.vni }}"
+
+        - name: Every L3 VNI is Up
+          ansible.builtin.assert:
+            that: nve.stdout[0] is search('nve1 +' ~ item.l3vni ~ ' +n/a +Up')
+            fail_msg: "L3 VNI {{ item.l3vni }} ({{ item.name }}) is not Up"
+            quiet: true
+          loop: "{{ tenant_vrfs }}"
+          loop_control:
+            label: "L3 VNI {{ item.l3vni }}"
+
+        - name: An NVE peer for every other leaf
+          ansible.builtin.assert:
+            that: (nve.stdout[1] | regex_findall(' Up ') | length) == (leaves | int - 1)
+            success_msg: "{{ leaves | int - 1 }} NVE peers Up"
+            fail_msg: "Only {{ nve.stdout[1] | regex_findall(' Up ') | length }} of {{ leaves | int - 1 }} NVE peers Up"
+          vars:
+            leaves: "{{ groups['all'] | map('extract', hostvars, 'role') | select('equalto', 'leaf') | list | length }}"
