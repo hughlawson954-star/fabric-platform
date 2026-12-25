@@ -144,9 +144,28 @@ async def _nxapi(client: httpx.AsyncClient, host: str, auth: tuple[str, str]) ->
     port = f":{NXAPI_PORT}" if NXAPI_PORT else ""
     body = [{"jsonrpc": "2.0", "method": "cli", "params": {"cmd": c, "version": 1}, "id": i + 1}
             for i, c in enumerate(COMMANDS.values())]
-    r = await client.post(f"{NXAPI_SCHEME}://{host}{port}/ins", json=body, auth=auth,
-                          headers={"content-type": "application/json-rpc"})
-    r.raise_for_status()
+    url, headers = f"{NXAPI_SCHEME}://{host}{port}/ins", {"content-type": "application/json-rpc"}
+    r = await client.post(url, json=body, auth=auth, headers=headers)
+    if r.status_code == 401:
+        r.raise_for_status()
+    if r.status_code != 200:
+        # NX-API rejects the whole batch if one command is invalid on this switch, for example
+        # 'show ip ospf neighbors' before OSPF is configured. Ask each command on its own instead.
+        out = {}
+        for i, (key, cmd) in enumerate(COMMANDS.items()):
+            one = await client.post(url, auth=auth, headers=headers, json=[
+                {"jsonrpc": "2.0", "method": "cli", "params": {"cmd": cmd, "version": 1}, "id": 1}])
+            if one.status_code == 401:
+                one.raise_for_status()
+            try:
+                x = one.json()
+                x = x[0] if isinstance(x, list) else x
+                out[key] = (x.get("result") or {}).get("body") if one.status_code == 200 else None
+            except ValueError:
+                out[key] = None
+        if all(v is None for v in out.values()):
+            r.raise_for_status()      # nothing worked: report the original error
+        return out
     replies = r.json()
     replies = replies if isinstance(replies, list) else [replies]
     by_id = {x.get("id"): x for x in replies}

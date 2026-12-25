@@ -136,14 +136,15 @@ input.bad{border-color:var(--claret);box-shadow:0 0 0 1px var(--claret)}
     </div>
    </fieldset>
    <fieldset>
-    <legend>Tenant</legend>
-    <div class="grid2">
-     <label><span>VRF</span><input id="vrf" data-k="vrf"></label>
-     <label><span>L3 VNI</span><input id="l3vni" data-k="l3vni" type="number"></label>
-     <label><span>L3 VNI VLAN</span><input id="l3vlan" data-k="l3vlan" type="number"></label>
-    </div>
-    <table class="nets" style="margin-top:12px">
-     <thead><tr><th>VLAN</th><th>Name</th><th>VNI</th><th>Gateway</th><th></th></tr></thead>
+    <legend>Tenants</legend>
+    <p class="note" style="margin:0 0 8px">Each tenant is a VRF with its own L3 VNI: hosts in different tenants cannot reach each other.</p>
+    <table class="nets">
+     <thead><tr><th>Tenant VRF</th><th>L3 VNI</th><th>L3 VNI VLAN</th><th></th></tr></thead>
+     <tbody id="vrfs"></tbody>
+    </table>
+    <button type="button" class="btn" id="addvrf" style="margin-top:8px">Add tenant</button>
+    <table class="nets" style="margin-top:14px">
+     <thead><tr><th>VLAN</th><th>Name</th><th>VNI</th><th>Tenant</th><th>Gateway</th><th></th></tr></thead>
      <tbody id="nets"></tbody>
     </table>
     <button type="button" class="btn" id="addnet" style="margin-top:8px">Add network</button>
@@ -303,10 +304,19 @@ pre.out{white-space:pre-wrap;min-height:160px}
 const $=i=>document.getElementById(i);
 const KEY='fabric-designer-v1';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const NUM=['spines','leaves','asn','leafAsn','mtu','mSpine','mLeaf','spinePort','leafPort','l3vni','l3vlan'];
+const NUM=['spines','leaves','asn','leafAsn','mtu','mSpine','mLeaf','spinePort','leafPort'];
+// Designs saved before tenants became a list had one vrf / l3vni / l3vlan: convert them
+function migrate(o){
+ if(!o||typeof o!=='object')return o;
+ o=JSON.parse(JSON.stringify(o));
+ if(!Array.isArray(o.vrfs)&&o.vrf!==undefined)o.vrfs=[{name:o.vrf,l3vni:+o.l3vni,l3vlan:+o.l3vlan}];
+ delete o.vrf;delete o.l3vni;delete o.l3vlan;
+ if(Array.isArray(o.vrfs)&&o.vrfs.length&&Array.isArray(o.nets))o.nets.forEach(n=>{if(!n.vrf)n.vrf=o.vrfs[0].name});
+ return o;
+}
 const EXISTING=[10,11,12,13,21,22,23];
 
-const def=()=>({name:'DC1',ospf:'UNDERLAY',spines:2,leaves:4,spinePrefix:'DC1-SPINE-',leafPrefix:'DC1-LEAF-',underlay:'ospf',asn:65000,leafAsn:65101,mtu:9216,agw:'0000.2222.3333',mgmt:'10.50.99.0/24',mSpine:31,mLeaf:41,lo0:'10.0.0.0/24',lo1:'10.0.1.0/24',p2p:'10.1.0.0/24',spinePort:1,leafPort:1,vrf:'TENANT-A',l3vni:50000,l3vlan:3000,nets:[{vlan:10,name:'USERS',vni:10010,gw:'192.168.10.1/24'},{vlan:20,name:'SERVERS',vni:10020,gw:'192.168.20.1/24'}],macs:{},sel:''});
+const def=()=>({name:'DC1',ospf:'UNDERLAY',spines:2,leaves:4,spinePrefix:'DC1-SPINE-',leafPrefix:'DC1-LEAF-',underlay:'ospf',asn:65000,leafAsn:65101,mtu:9216,agw:'0000.2222.3333',mgmt:'10.50.99.0/24',mSpine:31,mLeaf:41,lo0:'10.0.0.0/24',lo1:'10.0.1.0/24',p2p:'10.1.0.0/24',spinePort:1,leafPort:1,vrfs:[{name:'TENANT-A',l3vni:50000,l3vlan:3000}],nets:[{vlan:10,name:'USERS',vni:10010,vrf:'TENANT-A',gw:'192.168.10.1/24'},{vlan:20,name:'SERVERS',vni:10020,vrf:'TENANT-A',gw:'192.168.20.1/24'}],macs:{},sel:''});
 const PRESETS={lab:{spines:2,leaves:4},small:{spines:2,leaves:8},pod:{spines:4,leaves:16,p2p:'10.1.0.0/23'}};
 let S;
 
@@ -363,8 +373,14 @@ function model(){
  if(maxPort>64)warn.push(`Port numbers reach Ethernet1/${maxPort}; Nexus 9000v has 64 front-panel ports.`);
  sp.forEach(a=>lf.forEach(b=>{a.evpn.push({name:b.name,ip:b.lo0,asn:b.asn});b.evpn.push({name:a.name,ip:a.lo0,asn:a.asn})}));
  const vlans=s.nets.map(n=>+n.vlan),vnis=s.nets.map(n=>+n.vni);
- if(new Set([...vlans,+s.l3vlan]).size<vlans.length+1)err.push('Two networks (or the L3 VNI VLAN) use the same VLAN.');
- if(new Set([...vnis,+s.l3vni]).size<vnis.length+1)err.push('Two networks (or the L3 VNI) use the same VNI.');
+ const l3vlans=s.vrfs.map(v=>+v.l3vlan),l3vnis=s.vrfs.map(v=>+v.l3vni),vnames=s.vrfs.map(v=>v.name);
+ if(!s.vrfs.length)err.push('Add at least one tenant.');
+ if(new Set([...vlans,...l3vlans]).size<vlans.length+l3vlans.length)err.push('Two networks or tenants use the same VLAN (each tenant needs its own L3 VNI VLAN).');
+ if(new Set([...vnis,...l3vnis]).size<vnis.length+l3vnis.length)err.push('Two networks or tenants use the same VNI (each tenant needs its own L3 VNI).');
+ if(new Set(vnames).size<vnames.length)err.push('Two tenants have the same VRF name.');
+ vnames.forEach(v=>{if(!/^[A-Za-z0-9_-]{1,32}$/.test(v))err.push(`Tenant VRF name "${v}" may only use letters, digits, - and _.`)});
+ s.nets.forEach(n=>{if(!vnames.includes(n.vrf))err.push(`VLAN ${n.vlan} belongs to a tenant that does not exist; choose one.`)});
+ s.vrfs.forEach(v=>{if(!s.nets.some(n=>n.vrf===v.name))warn.push(`Tenant ${v.name} has no networks yet.`)});
  s.nets.forEach(n=>{if(n.gw&&!/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(n.gw))err.push(`Gateway for VLAN ${n.vlan} should look like 192.168.10.1/24.`)});
  if(!/^[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}$/i.test(s.agw)){err.push('Anycast gateway MAC should look like 0000.2222.3333.');bad.push('agw')}
  all.forEach(d=>{const mac=s.macs[mkey(d)];if(mac&&!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac))err.push(`MAC for ${d.name} should look like 0c:9b:a0:cb:00:00.`)});
@@ -405,18 +421,18 @@ function cfg(d){
  if(leaf){
   L.push(`fabric forwarding anycast-gateway-mac ${s.agw}`,'');
   s.nets.forEach(n=>L.push(`vlan ${n.vlan}`,`  name ${n.name}`,`  vn-segment ${n.vni}`));
-  L.push(`vlan ${s.l3vlan}`,`  name ${s.vrf}-L3VNI`,`  vn-segment ${s.l3vni}`,'');
-  L.push(`vrf context ${s.vrf}`,`  vni ${s.l3vni}`,'  rd auto','  address-family ipv4 unicast','    route-target both auto','    route-target both auto evpn','');
+  s.vrfs.forEach(v=>L.push(`vlan ${v.l3vlan}`,`  name ${v.name}-L3VNI`,`  vn-segment ${v.l3vni}`));L.push('');
+  s.vrfs.forEach(v=>L.push(`vrf context ${v.name}`,`  vni ${v.l3vni}`,'  rd auto','  address-family ipv4 unicast','    route-target both auto','    route-target both auto evpn',''));
  }
  L.push('interface loopback0','  description Router ID and BGP',`  ip address ${d.lo0}/32`);if(!ebgp)L.push(ospfLine);L.push('');
  if(leaf){L.push('interface loopback1','  description VTEP source',`  ip address ${d.lo1}/32`);if(!ebgp)L.push(ospfLine);L.push('')}
  d.links.forEach(l=>{L.push(`interface ${l.port}`,`  description to ${l.peer} ${l.peerPort}`,'  no switchport',`  mtu ${s.mtu}`,`  ip address ${l.ip}/31`);if(!ebgp)L.push('  ip ospf network point-to-point',ospfLine);L.push('  no shutdown','')});
  if(leaf){
-  L.push(`interface Vlan${s.l3vlan}`,'  no shutdown',`  vrf member ${s.vrf}`,'  ip forward','');
-  s.nets.filter(n=>n.gw).forEach(n=>L.push(`interface Vlan${n.vlan}`,'  no shutdown',`  vrf member ${s.vrf}`,`  ip address ${n.gw}`,'  fabric forwarding mode anycast-gateway',''));
+  s.vrfs.forEach(v=>L.push(`interface Vlan${v.l3vlan}`,'  no shutdown',`  vrf member ${v.name}`,'  ip forward',''));
+  s.nets.filter(n=>n.gw).forEach(n=>L.push(`interface Vlan${n.vlan}`,'  no shutdown',`  vrf member ${n.vrf}`,`  ip address ${n.gw}`,'  fabric forwarding mode anycast-gateway',''));
   L.push('interface nve1','  no shutdown','  host-reachability protocol bgp','  source-interface loopback1');
   s.nets.forEach(n=>L.push(`  member vni ${n.vni}`,'    ingress-replication protocol bgp'));
-  L.push(`  member vni ${s.l3vni} associate-vrf`,'');
+  s.vrfs.forEach(v=>L.push(`  member vni ${v.l3vni} associate-vrf`));L.push('');
  }
  if(!ebgp)L.push(`router ospf ${s.ospf}`,`  router-id ${d.lo0}`,'');
  L.push(`router bgp ${d.asn}`,`  router-id ${d.lo0}`);
@@ -434,7 +450,7 @@ function cfg(d){
   if(ebgp&&!leaf)L.push('      retain route-target all');
  });
  if(leaf){
-  L.push(`  vrf ${s.vrf}`,'    address-family ipv4 unicast','      advertise l2vpn evpn','','evpn');
+  s.vrfs.forEach(v=>L.push(`  vrf ${v.name}`,'    address-family ipv4 unicast','      advertise l2vpn evpn'));L.push('','evpn');
   s.nets.forEach(n=>L.push(`  vni ${n.vni} l2`,'    rd auto','    route-target import auto','    route-target export auto'));
  }
  return L.join('\n');
@@ -450,8 +466,8 @@ function files(m){
  const gv=[`# Fabric ${s.name} - generated by Fabric designer`,'fabric:',`  name: ${s.name}`,`  underlay: ${s.underlay}`,'  overlay: evpn','  replication: ingress',
   ...(s.underlay==='ospf'?[`  bgp_asn: ${s.asn}`,`  ospf_process: ${s.ospf}`,'  ospf_area: 0.0.0.0','  route_reflectors: spines']:[`  spine_asn: ${s.asn}`,`  leaf_asn_first: ${s.leafAsn}`]),
   `  mtu: ${s.mtu}`,`  anycast_gateway_mac: "${s.agw}"`,'',
-  'tenant_vrfs:',`  - name: ${s.vrf}`,`    l3vni: ${s.l3vni}`,`    l3vni_vlan: ${s.l3vlan}`,'',
-  'tenant_networks:',...s.nets.flatMap(n=>[`  - vlan: ${n.vlan}`,`    name: ${n.name}`,`    vni: ${n.vni}`,`    vrf: ${s.vrf}`,...(n.gw?[`    gateway: ${n.gw}`]:[]),'    suppress_arp: true']),'',
+  'tenant_vrfs:',...s.vrfs.flatMap(v=>[`  - name: ${v.name}`,`    l3vni: ${v.l3vni}`,`    l3vni_vlan: ${v.l3vlan}`]),'',
+  'tenant_networks:',...s.nets.flatMap(n=>[`  - vlan: ${n.vlan}`,`    name: ${n.name}`,`    vni: ${n.vni}`,`    vrf: ${n.vrf}`,...(n.gw?[`    gateway: ${n.gw}`]:[]),'    suppress_arp: true']),'',
   '# Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml',
   'leaf_tcam_carving:','  - hardware access-list tcam region racl 1024','  - hardware access-list tcam region vpc-convergence 0','  - hardware access-list tcam region arp-ether 256 double-wide'];
  const hv=d=>[`role: ${d.role}`,`mgmt_ip: ${d.mgmt}`,`loopback0: ${d.lo0}/32`,...(d.role==='leaf'?[`loopback1: ${d.lo1}/32`]:[]),`bgp_asn: ${d.asn}`,
@@ -514,14 +530,17 @@ function render(){
  $('unote').textContent=m.ebgp?'Each leaf has its own AS. Underlay and EVPN both run eBGP; spines keep all route targets and leaves rewrite the AS in route targets.':'OSPF area 0 carries loopbacks. iBGP EVPN with the spines as route reflectors.';
  save();
 }
+function renderVrfs(){
+ $('vrfs').innerHTML=S.vrfs.map((v,i)=>`<tr><td><input id="vn${i}" data-v="${i}" data-f="name" value="${esc(v.name)}" aria-label="Tenant VRF name"></td><td><input id="vv${i}" data-v="${i}" data-f="l3vni" type="number" value="${esc(v.l3vni)}" aria-label="L3 VNI"></td><td><input id="vl${i}" data-v="${i}" data-f="l3vlan" type="number" value="${esc(v.l3vlan)}" aria-label="L3 VNI VLAN"></td><td>${S.vrfs.length>1?`<button type="button" class="x" data-delv="${i}" aria-label="Remove tenant">×</button>`:''}</td></tr>`).join('');
+}
 function renderNets(){
- $('nets').innerHTML=S.nets.map((n,i)=>`<tr><td><input id="nv${i}" data-n="${i}" data-f="vlan" type="number" value="${esc(n.vlan)}" aria-label="VLAN"></td><td><input id="nn${i}" data-n="${i}" data-f="name" value="${esc(n.name)}" aria-label="Name"></td><td><input id="ni${i}" data-n="${i}" data-f="vni" type="number" value="${esc(n.vni)}" aria-label="VNI"></td><td><input id="ng${i}" data-n="${i}" data-f="gw" value="${esc(n.gw)}" aria-label="Gateway"></td><td><button type="button" class="x" data-del="${i}" aria-label="Remove network">×</button></td></tr>`).join('');
+ $('nets').innerHTML=S.nets.map((n,i)=>`<tr><td><input id="nv${i}" data-n="${i}" data-f="vlan" type="number" value="${esc(n.vlan)}" aria-label="VLAN"></td><td><input id="nn${i}" data-n="${i}" data-f="name" value="${esc(n.name)}" aria-label="Name"></td><td><input id="ni${i}" data-n="${i}" data-f="vni" type="number" value="${esc(n.vni)}" aria-label="VNI"></td><td><select id="nf${i}" data-n="${i}" data-f="vrf" aria-label="Tenant">${S.vrfs.map(v=>`<option${v.name===n.vrf?' selected':''}>${esc(v.name)}</option>`).join('')}</select></td><td><input id="ng${i}" data-n="${i}" data-f="gw" value="${esc(n.gw)}" aria-label="Gateway"></td><td><button type="button" class="x" data-del="${i}" aria-label="Remove network">×</button></td></tr>`).join('');
 }
 function renderMacs(){
  const m=model();
  $('macs').innerHTML='<div class="grid2">'+m.all.map(d=>`<label><span>${esc(d.name)}</span><input id="mac-${mkey(d)}" data-mac="${mkey(d)}" placeholder="0c:xx:xx:xx:00:00" value="${esc(S.macs[mkey(d)]||'')}"></label>`).join('')+'</div>';
 }
-function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>e.value=S[e.dataset.k]);renderNets();renderMacs()}
+function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>e.value=S[e.dataset.k]);renderVrfs();renderNets();renderMacs()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function load(){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}}
 
@@ -530,6 +549,11 @@ $('f').addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.k){S[t.dataset.k]=NUM.includes(t.dataset.k)?+t.value:t.value;if(['spines','leaves','spinePrefix','leafPrefix'].includes(t.dataset.k))renderMacs()}
  else if(t.dataset.n!==undefined){const n=S.nets[+t.dataset.n];n[t.dataset.f]=['vlan','vni'].includes(t.dataset.f)?+t.value:t.value}
+ else if(t.dataset.v!==undefined){
+  const v=S.vrfs[+t.dataset.v];
+  if(t.dataset.f==='name'){const old=v.name;v.name=t.value.trim();S.nets.forEach(n=>{if(n.vrf===old)n.vrf=v.name});renderNets()}
+  else v[t.dataset.f]=+t.value;
+ }
  else if(t.dataset.mac){S.macs[t.dataset.mac]=t.value.trim()}
  render();
 });
@@ -539,7 +563,12 @@ $('f').addEventListener('click',e=>{
  if(t.dataset.u){S.underlay=t.dataset.u;render()}
  else if(t.dataset.preset){Object.assign(S,{p2p:'10.1.0.0/24'},PRESETS[t.dataset.preset]);fill();render()}
  else if(t.dataset.del!==undefined){S.nets.splice(+t.dataset.del,1);renderNets();render()}
- else if(t.id==='addnet'){const v=Math.max(0,...S.nets.map(n=>+n.vlan))+10;S.nets.push({vlan:v,name:'VLAN'+v,vni:10000+v,gw:''});renderNets();render()}
+ else if(t.dataset.delv!==undefined){const gone=S.vrfs.splice(+t.dataset.delv,1)[0];S.nets.forEach(n=>{if(n.vrf===gone.name)n.vrf=S.vrfs[0].name});renderVrfs();renderNets();render()}
+ else if(t.id==='addvrf'){
+  const used=new Set(S.vrfs.map(v=>v.name));let c=66;while(used.has('TENANT-'+String.fromCharCode(c)))c++;
+  S.vrfs.push({name:'TENANT-'+String.fromCharCode(c),l3vni:Math.max(...S.vrfs.map(v=>+v.l3vni))+1,l3vlan:Math.max(...S.vrfs.map(v=>+v.l3vlan))+1});
+  renderVrfs();renderNets();render()}
+ else if(t.id==='addnet'){const v=Math.max(0,...S.nets.map(n=>+n.vlan))+10;S.nets.push({vlan:v,name:'VLAN'+v,vni:10000+v,vrf:S.vrfs[S.vrfs.length-1].name,gw:''});renderNets();render()}
  else if(t.id==='reset'){S=def();fill();render()}
 });
 $('sel').addEventListener('change',e=>{S.sel=e.target.value;render()});
@@ -561,7 +590,7 @@ async function apiCheck(){
  updDeploy();
  if(FM){$('cmsg').value=`${FM.name}: design update from the designer`}
  await regLoad();
- {const f=REG&&REG.find(x=>x.name===slug(S.name));if(f&&f.design&&canon(Object.assign(def(),f.design))===canon(S))BASE=canon(S);}
+ {const f=REG&&REG.find(x=>x.name===slug(S.name));if(f&&f.design&&canon(Object.assign(def(),migrate(f.design)))===canon(S))BASE=canon(S);}
  if(FM&&!Object.values(S.macs).some(Boolean))loadMacs();
  gitRefresh();
 }
@@ -716,12 +745,12 @@ function openFabric(name){
   status('fabmsg',`${f.title} has no saved design yet. If this page already shows ${f.title}, use Review changes in Save and deploy (only design.json should be new), then Save. That creates its design.json, and it opens from automation1 from then on.`,'bad');
   return;
  }
- S=Object.assign(def(),f.design);S.sel='';BASE=canon(S);
+ S=Object.assign(def(),migrate(f.design));S.sel='';BASE=canon(S);
  fill();render();status('fabmsg',`Opened ${f.title} from automation1.`,'good');
 }
 // Free values for a new fabric, worked out from every fabric in the registry
 function suggest(name){
- const n={...S,name,spinePrefix:name+'-SPINE-',leafPrefix:name+'-LEAF-',macs:{},sel:''};
+ const n={...JSON.parse(JSON.stringify(S)),name,spinePrefix:name+'-SPINE-',leafPrefix:name+'-LEAF-',macs:{},sel:''};
  const all=(REG||[]).flatMap(f=>f.switches||[]);
  const usedHosts=new Set([...EXISTING,...all.map(x=>+String(x.mgmt).split('.')[3])]);
  for(let h=100;h<=150;h++)usedHosts.add(h);            // the DHCP range on automation1
@@ -817,7 +846,7 @@ $('no').addEventListener('click',()=>{$('confirmbox').hidden=true});
 
 // ---------- start ----------
 function start(d){
- S=Object.assign(def(),load()||{},d&&d.state||{});
+ S=Object.assign(def(),migrate(load())||{},migrate(d&&d.state)||{});
  {const m=model();for(const dv of m.all){const k=mkey(dv);if(S.macs[dv.name]&&!S.macs[k])S.macs[k]=S.macs[dv.name]}for(const k of Object.keys(S.macs))if(!/^[sl]\d+$/.test(k))delete S.macs[k]}
  fill();render();
  window.claude?.hot?.snapshot?.(()=>({state:S}));
