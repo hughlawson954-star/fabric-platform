@@ -9,7 +9,7 @@ all:
               mac: "0c:f3:0a:27:00:00"
             DC2-SPINE-02:
               ansible_host: 10.50.99.52
-              mac: "0c:9e:c7:81:00:00"
+              mac: "0c:73:72:6a:00:00"
         fabric_dc2_leaves:
           hosts:
             DC2-LEAF-01:
