@@ -1,0 +1,46 @@
+{
+ "name": "DC1",
+ "ospf": "UNDERLAY",
+ "spines": 2,
+ "leaves": 4,
+ "spinePrefix": "DC1-SPINE-",
+ "leafPrefix": "DC1-LEAF-",
+ "underlay": "ospf",
+ "asn": 65000,
+ "leafAsn": 65101,
+ "mtu": 9216,
+ "agw": "0000.2222.3333",
+ "mgmt": "10.50.99.0/24",
+ "mSpine": 31,
+ "mLeaf": 41,
+ "lo0": "10.0.0.0/24",
+ "lo1": "10.0.1.0/24",
+ "p2p": "10.1.0.0/24",
+ "spinePort": 1,
+ "leafPort": 1,
+ "vrf": "TENANT-A",
+ "l3vni": 50000,
+ "l3vlan": 3000,
+ "nets": [
+  {
+   "vlan": 10,
+   "name": "USERS",
+   "vni": 10010,
+   "gw": "192.168.10.1/24"
+  },
+  {
+   "vlan": 20,
+   "name": "SERVERS",
+   "vni": 10020,
+   "gw": "192.168.20.1/24"
+  }
+ ],
+ "macs": {
+  "s1": "0c:59:98:f8:00:00",
+  "s2": "0c:37:52:8a:00:00",
+  "l1": "0c:8b:49:4b:00:00",
+  "l2": "0c:44:bf:ee:00:00",
+  "l3": "0c:21:38:19:00:00",
+  "l4": "0c:a7:ec:db:00:00"
+ }
+}
