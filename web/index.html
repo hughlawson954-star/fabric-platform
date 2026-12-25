@@ -36,7 +36,7 @@ header p{margin:.4em 0 0;max-width:68ch;color:var(--soft)}
  <div class="wrap">
   <h1>Fabric designer</h1>
   <p>Describe a Nexus spine-leaf VXLAN EVPN fabric. The plan, cabling, switch configs and Ansible files update as you type.</p>
-  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a><a href="/ops.html" id="opslink" hidden>Operations</a></nav>
+  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a><a href="/ops.html" id="opslink" hidden>Operations</a><a href="/registry.html" id="reglink" hidden>Registry</a></nav>
  </div>
 </header>
 
@@ -76,6 +76,20 @@ input.bad{border-color:var(--claret);box-shadow:0 0 0 1px var(--claret)}
 </style>
 <section id="design" class="band">
  <div class="wrap">
+  <div class="fabbar" id="fabbar" hidden>
+   <div class="tools">
+    <label><span>Fabric on automation1</span><select id="fabsel" aria-label="Fabric on automation1"></select></label>
+    <button type="button" class="btn" id="fabopen">Open</button>
+    <button type="button" class="btn" id="fabnew">New fabric</button>
+    <a href="/registry.html">Registry</a>
+   </div>
+   <div class="tools" id="newbox" hidden>
+    <label><span>New fabric name</span><input id="newname" placeholder="DC2" maxlength="20"></label>
+    <button type="button" class="btn fill" id="newgo">Create with free values</button>
+    <button type="button" class="btn" id="newcancel">Cancel</button>
+   </div>
+   <p class="status" id="fabmsg" aria-live="polite"></p>
+  </div>
   <form id="f" autocomplete="off">
    <p class="note">Opens with example values for a 2-spine, 4-leaf lab.</p>
    <fieldset>
@@ -222,6 +236,10 @@ pre.out{white-space:pre-wrap;min-height:160px}
 #risks h4{margin:0 0 6px;font-size:16px;color:var(--claret)}
 #risks ul{margin:0 0 10px;padding-left:20px}
 #risks li{margin-bottom:4px}
+[hidden]{display:none!important}   /* "hidden" must win over label and flex styles */
+.fabbar{border:2px solid var(--teal);border-radius:8px;padding:10px 14px;margin-bottom:18px}
+.fabbar .status{margin:6px 0 0}
+.fabbar a{font-weight:600}
 </style>
 <section id="deploy" class="band sec" hidden>
  <div class="wrap">
@@ -232,6 +250,7 @@ pre.out{white-space:pre-wrap;min-height:160px}
   <div class="tools">
    <button type="button" class="btn" id="review">Review changes</button>
    <button type="button" class="btn" id="loadmacs">Load MACs from automation1</button>
+   <label id="copywrap" hidden><span>New fabric: copy switch login from</span><select id="copyfrom"></select></label>
    <span class="status" id="savemsg"></span>
   </div>
   <div id="diffbox" hidden>
@@ -351,6 +370,26 @@ function model(){
  all.forEach(d=>{const mac=s.macs[mkey(d)];if(mac&&!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac))err.push(`MAC for ${d.name} should look like 0c:9b:a0:cb:00:00.`)});
  const macs=all.map(d=>s.macs[mkey(d)]).filter(Boolean).map(m=>m.toLowerCase());
  if(new Set(macs).size<macs.length)err.push('Two devices have the same MAC address.');
+ // ---- against every other fabric on automation1 (the registry)
+ for(const f of (REG||[])){
+  if(f.name===slug(s.name))continue;
+  const sw=f.switches||[],t=f.title;
+  const names=new Set(sw.map(x=>x.name.toLowerCase())),ips=new Set(sw.map(x=>x.mgmt)),fm=new Set(sw.map(x=>(x.mac||'').toLowerCase()).filter(Boolean));
+  const n1=all.filter(d=>names.has(d.name.toLowerCase()));
+  if(n1.length){err.push(`Switch names already used by fabric ${t}: ${n1.map(d=>d.name).join(', ')}. Change the name prefixes.`);bad.push('spinePrefix','leafPrefix')}
+  const n2=all.filter(d=>d.mgmt&&ips.has(d.mgmt));
+  if(n2.length){err.push(`Management addresses already used by fabric ${t}: ${n2.map(d=>d.mgmt).join(', ')}. Change the first spine and leaf mgmt hosts.`);bad.push('mSpine','mLeaf')}
+  const n3=all.filter(d=>fm.has((s.macs[mkey(d)]||'').toLowerCase()));
+  if(n3.length)err.push(`POAP MACs already used by fabric ${t}: ${n3.map(d=>d.name).join(', ')}.`);
+  const theirs=sw.flatMap(x=>[x.loopback0,x.loopback1,...(x.p2p||[])]).filter(Boolean).map(a=>String(a).split('/')[0]);
+  for(const[label,c,k]of[['Loopback0',l0,'lo0'],['Loopback1',l1,'lo1'],['Point-to-point',pp,'p2p']]){
+   if(!c)continue;
+   const hit=theirs.filter(a=>{const v=ip2n(a);return v>=c.base&&v<c.base+c.size});
+   if(hit.length)warn.push(`${label} pool ${s[k]} overlaps addresses in fabric ${t} (${hit.slice(0,3).join(', ')}${hit.length>3?', ...':''}). Fine for separate labs, but the two fabrics could not be connected later.`);
+  }
+  const theirAs=new Set(sw.map(x=>+x.bgp_asn).filter(Boolean)),sharedAs=[...new Set(all.map(d=>+d.asn))].filter(a=>theirAs.has(a));
+  if(sharedAs.length)warn.push(`BGP AS ${sharedAs.join(', ')} is also used by fabric ${t}. Fine for separate labs; connected fabrics need their own AS.`);
+ }
  return{sp,lf,all,links,err,warn,bad,ebgp,nS,nL,pp};
 }
 
@@ -420,6 +459,7 @@ function files(m){
   'evpn_peers:',...d.evpn.flatMap(p=>[`  - name: ${p.name}`,`    ip: ${p.ip}`,`    asn: ${p.asn}`])];
  const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/fabric.yaml`]:gv.join('\n')+'\n'};
  m.all.forEach(d=>fm[`host_vars/${d.name}.yaml`]=hv(d).join('\n')+'\n');
+ fm['design.json']=designJson();
  FM={name:slug(s.name),files:fm};
  o.push(`# Fabric ${s.name}: ${m.nS} spines, ${m.nL} leaves, ${s.underlay==='ospf'?'OSPF underlay + iBGP EVPN':'eBGP underlay + eBGP EVPN'}`,
   '# Generated by Fabric designer. Paste at the automation1 prompt in ~/lab/fabric-platform',
@@ -509,22 +549,26 @@ $('copyall').addEventListener('click',()=>copy('script','allmsg'));
 const ro=new ResizeObserver(()=>M&&draw(M));ro.observe($('topo'));
 
 // ---------- platform API (only when the page is served by automation1) ----------
-let API=false,RUN=false,FM=null,GITN=0,CHANGED=0;
+let API=false,RUN=false,FM=null,GITN=0,CHANGED=0,REG=null,BASE=null;
 const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
 async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
 async function apiCheck(){
  if(!/^https?:$/.test(location.protocol)||location.hostname.endsWith('claude.ai'))return;
  let j;
  try{const r=await fetch('/api/health',{cache:'no-store'});if(!r.ok)return;j=await r.json();if(j.status!=='ok')return}catch(e){return}
- API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('opslink').hidden=false;$('apihost').textContent=location.host;
+ API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('opslink').hidden=false;$('reglink').hidden=false;$('fabbar').hidden=false;$('apihost').textContent=location.host;
  if(!j.ansible_found)status('runmsg','ansible-playbook not found on automation1','bad');
  updDeploy();
  if(FM){$('cmsg').value=`${FM.name}: design update from the designer`}
+ await regLoad();
+ {const f=REG&&REG.find(x=>x.name===slug(S.name));if(f&&f.design&&canon(Object.assign(def(),f.design))===canon(S))BASE=canon(S);}
  if(FM&&!Object.values(S.macs).some(Boolean))loadMacs();
  gitRefresh();
 }
 function updDeploy(){
  $('fabname').textContent=FM?FM.name:'(fix the design first)';
+ const isNew=!!(REG&&FM&&!REG.some(f=>f.name===FM.name&&f.has_credentials));
+ $('copywrap').hidden=!isNew;
  const pb=$('pb').value;
  $('review').disabled=$('loadmacs').disabled=!FM||RUN;
  updSave();
@@ -619,6 +663,7 @@ async function review(){
   if(old===undefined){L.push(`<b>${esc(p)}</b>  new file`);n++;continue}
   if(old===t){L.push(`${esc(p)}  unchanged`);continue}
   n++;L.push(`<b>${esc(p)}</b>  changed`);
+  if(p==='design.json')continue;   // the designer's form: its changes show in the other files
   const a=old.split('\n'),b=t.split('\n'),A=new Set(a),B=new Set(b);
   a.filter(x=>x&&!B.has(x)).forEach(x=>L.push(`<span class="del">  - ${esc(x)}</span>`));
   b.filter(x=>x&&!A.has(x)).forEach(x=>L.push(`<span class="add">  + ${esc(x)}</span>`));
@@ -632,10 +677,12 @@ async function review(){
 }
 async function doSave(){
  if(!FM||RUN)return;
- const r=await fetch(`/api/fabrics/${FM.name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:FM.files})});
+ const body={files:FM.files};if(!$('copywrap').hidden&&$('copyfrom').value&&$('copyfrom').value!==FM.name&&!(REG||[]).some(f=>f.name===FM.name&&f.has_credentials))body.copy_from=$('copyfrom').value;
+ const r=await fetch(`/api/fabrics/${FM.name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(!r.ok){status('savemsg',await errText(r),'bad');return}
- const j=await r.json();$('diffbox').hidden=true;
- status('savemsg',`Saved ${j.saved.length} files. Commit them in step 2.`,'good');
+ const j=await r.json();$('diffbox').hidden=true;BASE=canon(S);
+ status('savemsg',`Saved ${j.saved.length} files`+(j.created.length?`, and created ${j.created.join(', ')}`:'')+'. Commit them in step 2.'+(j.missing.length?' This fabric has no switch login yet (connection.yaml), so its playbooks cannot run.':''),j.missing.length?'bad':'good');
+ regLoad();
  gitRefresh();
 }
 async function loadMacs(){
@@ -651,6 +698,58 @@ async function loadMacs(){
  renderMacs();render();
  status('savemsg',n?`Loaded ${n} MAC address(es) from automation1`:'No MAC addresses found for these switch names',n?'good':'bad');
 }
+// ---------- fabrics on automation1 ----------
+function designJson(){const o={...S};delete o.sel;return JSON.stringify(o,null,1)+'\n'}
+// The same design always gives the same text, whatever order its keys are in
+function canon(o){if(Array.isArray(o))return '['+o.map(canon).join(',')+']';if(o&&typeof o==='object')return '{'+Object.keys(o).filter(k=>k!=='sel').sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join(',')+'}';return JSON.stringify(o)}
+async function regLoad(){
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)return;REG=(await r.json()).fabrics}catch(e){return}
+ const cur=slug(S.name),sel=$('fabsel');
+ sel.innerHTML=REG.map(f=>`<option value="${esc(f.name)}"${f.name===cur?' selected':''}>${esc(f.title)}${f.design?'':' (no saved design yet)'}</option>`).join('');
+ $('copyfrom').innerHTML=REG.filter(f=>f.has_credentials).map(f=>`<option value="${esc(f.name)}">${esc(f.title)}</option>`).join('');
+ render();
+}
+function openFabric(name){
+ const f=(REG||[]).find(x=>x.name===name);if(!f)return;
+ if(BASE!==null&&canon(S)!==BASE&&slug(S.name)!==name&&!confirm('The design in this page has changes that are not saved on automation1. Open '+f.title+' anyway?'))return;
+ if(!f.design){
+  status('fabmsg',`${f.title} has no saved design yet. If this page already shows ${f.title}, use Review changes in Save and deploy (only design.json should be new), then Save. That creates its design.json, and it opens from automation1 from then on.`,'bad');
+  return;
+ }
+ S=Object.assign(def(),f.design);S.sel='';BASE=canon(S);
+ fill();render();status('fabmsg',`Opened ${f.title} from automation1.`,'good');
+}
+// Free values for a new fabric, worked out from every fabric in the registry
+function suggest(name){
+ const n={...S,name,spinePrefix:name+'-SPINE-',leafPrefix:name+'-LEAF-',macs:{},sel:''};
+ const all=(REG||[]).flatMap(f=>f.switches||[]);
+ const usedHosts=new Set([...EXISTING,...all.map(x=>+String(x.mgmt).split('.')[3])]);
+ for(let h=100;h<=150;h++)usedHosts.add(h);            // the DHCP range on automation1
+ const nS=n.spines|0,nL=n.leaves|0,free=(a,c)=>[...Array(c)].every((_,i)=>a+i<254&&!usedHosts.has(a+i));
+ for(let b=31;b<240;b+=20){const lb=b+(nS<=10?10:nS);if(free(b,nS)&&free(lb,nL)){n.mSpine=b;n.mLeaf=lb;break}}
+ const oct=new Set(all.flatMap(x=>[x.loopback0,x.loopback1,...(x.p2p||[])]).filter(Boolean).map(a=>+String(a).split('.')[1]));
+ for(const f of REG||[])if(f.design)for(const k of['lo0','lo1','p2p']){const c=cidr(f.design[k]);if(c)oct.add(Math.floor(c.base/65536)%256)}
+ let o=2;while(oct.has(o)||oct.has(o+1))o+=2;
+ const len=k=>(String(S[k]).split('/')[1]||'24');
+ n.lo0=`10.${o}.0.0/${len('lo0')}`;n.lo1=`10.${o}.1.0/${len('lo1')}`;n.p2p=`10.${o+1}.0.0/${len('p2p')}`;
+ const asns=new Set([...all.map(x=>+x.bgp_asn),...(REG||[]).map(f=>+f.bgp_asn)].filter(Boolean));
+ let a=65000;while(asns.has(a)||asns.has(a+101))a+=100;
+ n.asn=a;n.leafAsn=a+101;
+ return n;
+}
+function newFabric(){
+ const name=$('newname').value.trim().toUpperCase();
+ if(!/^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(name)){status('fabmsg','Use letters, digits, - or _ for the fabric name, for example DC2.','bad');return}
+ if((REG||[]).some(f=>f.name===slug(name))){status('fabmsg',`${name} already exists on automation1: use Open instead.`,'bad');return}
+ S=suggest(name);BASE=null;fill();render();$('newbox').hidden=true;
+ status('fabmsg',`New fabric ${name}: management ${S.mgmt.replace(/\.0\/\d+$/,'')}.${S.mSpine}+ (spines) and .${S.mLeaf}+ (leaves), loopbacks ${S.lo0} and ${S.lo1}, links ${S.p2p}, BGP AS ${S.asn}. Tenant VLANs, VNIs and VRF are copied from the design you had open. Enter the POAP MACs, then Review and Save.`,'good');
+}
+$('fabopen').addEventListener('click',()=>openFabric($('fabsel').value));
+$('fabnew').addEventListener('click',()=>{$('newbox').hidden=false;$('newname').focus()});
+$('newcancel').addEventListener('click',()=>{$('newbox').hidden=true});
+$('newgo').addEventListener('click',newFabric);
+$('newname').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();newFabric()}});
+
 async function gitRefresh(){
  let g;
  try{const r=await fetch('/api/git/status',{cache:'no-store'});if(!r.ok)throw 0;g=await r.json()}catch(e){$('gitinfo').textContent='Git status is not available.';return}

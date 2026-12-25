@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric registry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1);--ok:light-dark(#0d7680,#4fb8c1);--bad:light-dark(#b3123f,#ff7a9c)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,28px);margin-bottom:10px}
+a{color:var(--teal);font-weight:600}
+input{font:inherit;font-size:15px;color:inherit;min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);width:min(360px,100%)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.muted{color:var(--soft);font-size:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0;white-space:nowrap;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;vertical-align:top;font-variant-numeric:tabular-nums}
+td.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.yes{color:var(--ok);font-weight:600}.no{color:var(--bad);font-weight:600}
+#conflicts{list-style:none;margin:0;padding:0}
+#conflicts li{padding:7px 10px;border-radius:6px;margin-bottom:6px;font-size:14px;border:1px solid}
+#conflicts .err{border-color:var(--bad);color:var(--bad)}
+#conflicts .warn{border-color:var(--amber);color:var(--amber)}
+#conflicts .info{border-color:var(--line);color:var(--soft)}
+#conflicts .ok{border-color:var(--ok);color:var(--ok)}
+.err{background:var(--claret);color:#fff;padding:10px 12px;border-radius:6px}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>Fabric registry</h1>
+  <p class="muted" style="margin:.3em 0 0">Every fabric on automation1, with its switches, addresses and numbers, read from the fabric files in Git. Nothing here is stored separately, so it is always up to date. <a href="/">Fabric designer</a> · <a href="/ops.html">Operations</a></p>
+  <div class="err" id="error" hidden></div>
+ </div>
+</header>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Conflicts between fabrics</h2>
+  <ul id="conflicts"></ul>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Fabrics</h2>
+  <div class="scroll panel"><table id="fabtab"></table></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Devices</h2>
+  <p><label><span class="muted">Filter </span><input id="filter" placeholder="Name, address, MAC or fabric"></label></p>
+  <div class="scroll panel"><table id="devtab"></table></div>
+ </div>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ip2n=s=>String(s).split('/')[0].split('.').reduce((a,b)=>a*256+ +b,0);
+const n2ip=n=>[3,2,1,0].map(k=>Math.floor(n/256**k)%256).join('.');
+let F=[];
+
+function cidr(s){const m=/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(String(s||''));if(!m)return null;const size=2**(32-+m[2]);return{base:Math.floor(ip2n(m[1])/size)*size,size}}
+function range(addrs){const v=addrs.filter(Boolean).map(ip2n).sort((a,b)=>a-b);return v.length?(v.length===1?n2ip(v[0]):`${n2ip(v[0])} to ${n2ip(v[v.length-1])}`):'-'}
+function pool(f,k,addrs){const d=f.design&&f.design[k];return d?esc(d):`<span class="muted">${esc(range(addrs))}</span>`}
+
+async function load(){
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);F=(await r.json()).fabrics;render()}
+ catch(e){$('error').textContent='Could not read the registry: '+e.message;$('error').hidden=false}
+}
+
+function conflicts(){
+ const out=[],dev=F.flatMap(f=>(f.switches||[]).map(s=>({...s,fab:f.title})));
+ const dup=(key,label,cls)=>{
+  const by={};for(const d of dev){const v=key(d);if(v)(by[v]=by[v]||[]).push(d)}
+  for(const[v,ds]of Object.entries(by)){const fabs=new Set(ds.map(d=>d.fab));if(fabs.size>1)out.push([cls,`${label} ${v} is used in ${[...fabs].join(' and ')} (${ds.map(d=>d.name).join(', ')}).`])}
+ };
+ dup(d=>d.mgmt,'Management address','err');
+ dup(d=>(d.mac||'').toLowerCase(),'POAP MAC','err');
+ dup(d=>d.name.toLowerCase(),'Switch name','err');
+ for(let i=0;i<F.length;i++)for(let j=i+1;j<F.length;j++){
+  const a=F[i],b=F[j];
+  const addr=f=>(f.switches||[]).flatMap(s=>[s.loopback0,s.loopback1,...(s.p2p||[])]).filter(Boolean).map(x=>String(x).split('/')[0]);
+  const shared=addr(a).filter(x=>addr(b).includes(x));
+  if(shared.length)out.push(['warn',`${a.title} and ${b.title} share loopback or link addresses (${shared.slice(0,3).join(', ')}${shared.length>3?', ...':''}). Fine for separate labs; they could not be connected.`]);
+  const as=f=>new Set((f.switches||[]).map(s=>+s.bgp_asn).filter(Boolean)),sa=[...as(a)].filter(x=>as(b).has(x));
+  if(sa.length)out.push(['warn',`${a.title} and ${b.title} both use BGP AS ${sa.join(', ')}. Fine for separate labs; connected fabrics need their own AS.`]);
+  const vni=f=>new Set([...(f.networks||[]).map(n=>+n.vni),...(f.vrfs||[]).map(v=>+v.l3vni)]),sv=[...vni(a)].filter(x=>vni(b).has(x));
+  if(sv.length)out.push(['info',`${a.title} and ${b.title} use the same VNIs (${sv.join(', ')}). That is normal, and useful if a tenant is ever stretched between them.`]);
+ }
+ return out;
+}
+
+function render(){
+ const c=conflicts();
+ $('conflicts').innerHTML=c.length?c.map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join(''):`<li class="ok">No conflicts: no two fabrics share a management address, MAC or switch name.</li>`;
+ $('fabtab').innerHTML='<thead><tr><th>Fabric</th><th>Switches</th><th>Management</th><th>Loopback0</th><th>Loopback1</th><th>Links</th><th>BGP AS</th><th>Tenant</th><th>Saved design</th><th>Switch login</th></tr></thead><tbody>'
+  +F.map(f=>{const sw=f.switches||[],sp=sw.filter(s=>s.role==='spine').length;
+   const asns=[...new Set(sw.map(s=>s.bgp_asn).filter(Boolean))];
+   return `<tr><td><b>${esc(f.title)}</b><br><span class="muted">fabrics/${esc(f.name)}</span></td><td>${sp} spines, ${sw.length-sp} leaves</td>`
+   +`<td class="mono">${esc(range(sw.map(s=>s.mgmt)))}</td><td class="mono">${pool(f,'lo0',sw.map(s=>s.loopback0))}</td><td class="mono">${pool(f,'lo1',sw.map(s=>s.loopback1))}</td><td class="mono">${pool(f,'p2p',sw.flatMap(s=>s.p2p||[]))}</td>`
+   +`<td>${esc(asns.length>3?asns[0]+' to '+asns[asns.length-1]:asns.join(', '))}</td>`
+   +`<td>${(f.vrfs||[]).map(v=>`${esc(v.name)} (L3 VNI ${esc(v.l3vni)})`).join('<br>')}${(f.networks||[]).length?'<br><span class="muted">'+(f.networks||[]).map(n=>`VLAN ${esc(n.vlan)} = VNI ${esc(n.vni)}`).join(', ')+'</span>':''}</td>`
+   +`<td class="${f.design?'yes':'no'}">${f.design?'Yes':'No'}</td><td class="${f.has_credentials?'yes':'no'}">${f.has_credentials?'Yes':'No'}</td></tr>`}).join('')+'</tbody>';
+ devices();
+}
+
+function devices(){
+ const q=$('filter').value.trim().toLowerCase();
+ const rows=F.flatMap(f=>(f.switches||[]).map(s=>({...s,fab:f.title})))
+  .filter(d=>!q||[d.fab,d.name,d.mgmt,d.mac,d.loopback0,d.loopback1].some(v=>String(v||'').toLowerCase().includes(q)));
+ $('devtab').innerHTML='<thead><tr><th>Fabric</th><th>Switch</th><th>Role</th><th>Mgmt</th><th>POAP MAC</th><th>Loopback0</th><th>Loopback1</th><th>BGP AS</th></tr></thead><tbody>'
+  +rows.map(d=>`<tr><td>${esc(d.fab)}</td><td><b>${esc(d.name)}</b></td><td>${esc(d.role||'-')}</td><td class="mono">${esc(d.mgmt)}</td><td class="mono">${esc(d.mac||'-')}</td><td class="mono">${esc(d.loopback0||'-')}</td><td class="mono">${esc(d.loopback1||'-')}</td><td>${esc(d.bgp_asn||'-')}</td></tr>`).join('')
+  +(rows.length?'':'<tr><td colspan="8" class="muted">No devices match.</td></tr>')+'</tbody>';
+}
+$('filter').addEventListener('input',devices);
+load();
+}
+</script>
+</body>
+</html>
