@@ -1,0 +1,2 @@
+# Host ports: switch name -> list of {port, vlan, description}
+endpoints: {}
