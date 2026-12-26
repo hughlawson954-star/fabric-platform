@@ -1,0 +1,26 @@
+all:
+  children:
+    fabric_dc3:
+      children:
+        fabric_dc3_spines:
+          hosts:
+            DC3-SPINE-01:
+              ansible_host: 10.50.99.71
+              mac: "0c:e0:e6:22:00:00"
+            DC3-SPINE-02:
+              ansible_host: 10.50.99.72
+              mac: "0c:fc:05:fb:00:00"
+        fabric_dc3_leaves:
+          hosts:
+            DC3-LEAF-01:
+              ansible_host: 10.50.99.81
+              mac: "0c:0f:ac:a7:00:00"
+            DC3-LEAF-02:
+              ansible_host: 10.50.99.82
+              mac: "0c:34:87:fd:00:00"
+            DC3-LEAF-03:
+              ansible_host: 10.50.99.83
+              mac: "0c:4a:6a:76:00:01"
+            DC3-LEAF-04:
+              ansible_host: 10.50.99.84
+              mac: "0c:0d:e6:1c:00:00"

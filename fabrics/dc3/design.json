@@ -1,0 +1,64 @@
+{
+ "name": "DC3",
+ "ospf": "UNDERLAY",
+ "spines": 2,
+ "leaves": 4,
+ "spinePrefix": "DC3-SPINE-",
+ "leafPrefix": "DC3-LEAF-",
+ "underlay": "ospf",
+ "asn": 65200,
+ "leafAsn": 65301,
+ "mtu": 9216,
+ "agw": "0000.2222.3333",
+ "mgmt": "10.50.99.0/24",
+ "mSpine": 71,
+ "mLeaf": 81,
+ "lo0": "10.6.0.0/24",
+ "lo1": "10.6.1.0/24",
+ "p2p": "10.11.0.0/24",
+ "spinePort": 1,
+ "leafPort": 1,
+ "vrfs": [
+  {
+   "name": "TENANT-A",
+   "l3vni": 50000,
+   "l3vlan": 3000
+  },
+  {
+   "name": "TENANT-B",
+   "l3vni": 50001,
+   "l3vlan": 3001
+  }
+ ],
+ "nets": [
+  {
+   "vlan": 10,
+   "name": "USERS",
+   "vni": 10010,
+   "gw": "192.168.11.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 20,
+   "name": "SERVERS",
+   "vni": 10020,
+   "gw": "192.168.21.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 30,
+   "name": "VLAN30",
+   "vni": 10030,
+   "vrf": "TENANT-B",
+   "gw": "192.168.31.1/24"
+  }
+ ],
+ "macs": {
+  "s1": "0c:e0:e6:22:00:00",
+  "s2": "0c:fc:05:fb:00:00",
+  "l1": "0c:0f:ac:a7:00:00",
+  "l2": "0c:34:87:fd:00:00",
+  "l3": "0c:4a:6a:76:00:01",
+  "l4": "0c:0d:e6:1c:00:00"
+ }
+}
