@@ -1,0 +1,60 @@
+{
+ "name": "DCA",
+ "ospf": "UNDERLAY",
+ "spines": 1,
+ "leaves": 2,
+ "spinePrefix": "DCA-SPINE-",
+ "leafPrefix": "DCA-LEAF-",
+ "underlay": "ospf",
+ "asn": 65300,
+ "leafAsn": 65401,
+ "mtu": 9216,
+ "agw": "0000.2222.3333",
+ "mgmt": "10.50.99.0/24",
+ "mSpine": 151,
+ "mLeaf": 161,
+ "lo0": "10.4.0.0/24",
+ "lo1": "10.4.1.0/24",
+ "p2p": "10.5.0.0/24",
+ "spinePort": 1,
+ "leafPort": 1,
+ "vrfs": [
+  {
+   "name": "TENANT-A",
+   "l3vni": 50000,
+   "l3vlan": 3000
+  }
+ ],
+ "nets": [
+  {
+   "vlan": 10,
+   "name": "USERS",
+   "vni": 10010,
+   "gw": "192.168.11.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 20,
+   "name": "SERVERS",
+   "vni": 10020,
+   "gw": "192.168.21.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 30,
+   "name": "VOICE",
+   "vni": 10030,
+   "vrf": "TENANT-A",
+   "gw": "192.168.31.1/24"
+  }
+ ],
+ "borders": 1,
+ "borderPrefix": "DCA-BGW-",
+ "macs": {
+  "s1": "0c:02:60:c4:00:00",
+  "l1": "0c:3b:43:0d:00:00",
+  "l2": "0c:50:12:2b:00:01",
+  "b1": "0c:35:67:98:00:00"
+ },
+ "ports": {}
+}
