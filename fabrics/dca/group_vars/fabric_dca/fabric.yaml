@@ -29,12 +29,6 @@ tenant_networks:
     vrf: TENANT-A
     gateway: 192.168.21.1/24
     suppress_arp: true
-  - vlan: 30
-    name: VOICE
-    vni: 10030
-    vrf: TENANT-A
-    gateway: 192.168.31.1/24
-    suppress_arp: true
 
 # Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml
 leaf_tcam_carving:
