@@ -1,2 +1,7 @@
 # Host ports, from the fabric designer: switch -> list of access ports
-endpoints: {}
+endpoints:
+  DCA-LEAF-01:
+    - port: Ethernet1/10
+      vlan: 10
+      description: pc1 host test
+      host_ip: 192.168.11.11/24
