@@ -1,2 +1,17 @@
-# Host ports: switch name -> list of {port, vlan, description}
-endpoints: {}
+# Host ports, from the fabric designer: switch -> list of access ports
+endpoints:
+  DC3-LEAF-01:
+    - port: Ethernet1/10
+      vlan: 10
+      description: tenantA
+      host_ip: 192.168.11.11/24
+  DC3-LEAF-05:
+    - port: Ethernet1/10
+      vlan: 10
+      description: tenantA
+      host_ip: 192.168.11.12/24
+  DC3-LEAF-07:
+    - port: Ethernet1/10
+      vlan: 20
+      description: tenantA
+      host_ip: 192.168.21.11/24
