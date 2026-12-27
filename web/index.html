@@ -36,7 +36,7 @@ header p{margin:.4em 0 0;max-width:68ch;color:var(--soft)}
  <div class="wrap">
   <h1>Fabric designer</h1>
   <p>Describe a Nexus spine-leaf VXLAN EVPN fabric. The plan, cabling, switch configs and Ansible files update as you type.</p>
-  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a><a href="/ops.html" id="opslink" hidden>Operations</a><a href="/registry.html" id="reglink" hidden>Registry</a></nav>
+  <nav class="links scroll"><a href="#design">Design</a><a href="#ipplan">IP plan</a><a href="#cabling">Cabling</a><a href="#config">Config preview</a><a href="#ports">Host ports</a><a href="#files">Ansible files</a><a href="#deploy" id="deploylink" hidden>Save and deploy</a><a href="/ops.html" id="opslink" hidden>Operations</a><a href="/registry.html" id="reglink" hidden>Registry</a><a href="/dci.html" id="dcilink" hidden>DCI</a><a href="/edge.html" id="edgelink" hidden>Edge</a></nav>
  </div>
 </header>
 
@@ -95,6 +95,7 @@ input.bad{border-color:var(--claret);box-shadow:0 0 0 1px var(--claret)}
    <fieldset>
     <legend>Fabric</legend>
     <div class="row" style="margin-bottom:10px">
+     <button type="button" class="btn" data-preset="mini">Mini 1×2</button>
      <button type="button" class="btn" data-preset="lab">Lab 2×4</button>
      <button type="button" class="btn" data-preset="small">Small 2×8</button>
      <button type="button" class="btn" data-preset="pod">Pod 4×16</button>
@@ -106,6 +107,8 @@ input.bad{border-color:var(--claret);box-shadow:0 0 0 1px var(--claret)}
      <label><span>Leaves</span><input id="leaves" data-k="leaves" type="number" min="2" max="32"></label>
      <label><span>Spine name prefix</span><input id="spinePrefix" data-k="spinePrefix"></label>
      <label><span>Leaf name prefix</span><input id="leafPrefix" data-k="leafPrefix"></label>
+     <label><span>Border switches</span><input id="borders" data-k="borders" type="number" min="0" max="2"></label>
+     <label><span>Border name prefix</span><input id="borderPrefix" data-k="borderPrefix"></label>
     </div>
    </fieldset>
    <fieldset>
@@ -198,6 +201,24 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 pre.code{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:560px;margin:0}
 .copied{color:var(--teal);font-size:14px;font-weight:600}
 </style>
+<section id="ports" class="band sec alt">
+ <div class="wrap">
+  <h2>Host ports</h2>
+  <p class="lead">Test hosts and servers on the leaves. Each port is an access port in one tenant network; the tenant playbook configures it. The host IP is optional: it is only used for the VPCS command and the checks.</p>
+  <div class="tools">
+   <label><span>Leaf</span><select id="portleaf" aria-label="Leaf"></select></label>
+   <button type="button" class="btn" id="addport">Add port</button>
+  </div>
+  <table class="nets" style="margin-top:10px">
+   <thead><tr><th>Port</th><th>Network (VLAN, tenant)</th><th>Description</th><th>Host IP</th><th>VPCS command</th><th></th></tr></thead>
+   <tbody id="portrows"></tbody>
+  </table>
+  <p class="note" id="portnote"></p>
+  <h3 style="margin:22px 0 10px;font-size:20px">All host ports</h3>
+  <div class="scroll"><table class="t stack" id="porttab"></table></div>
+ </div>
+</section>
+
 <section id="config" class="band sec">
  <div class="wrap">
   <h2>Config preview</h2>
@@ -237,6 +258,9 @@ pre.out{white-space:pre-wrap;min-height:160px}
 #risks h4{margin:0 0 6px;font-size:16px;color:var(--claret)}
 #risks ul{margin:0 0 10px;padding-left:20px}
 #risks li{margin-bottom:4px}
+#portrows input,#portrows select{min-width:0}
+#portrows td.cmd{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;white-space:nowrap}
+#porttab tr{cursor:pointer}
 [hidden]{display:none!important}   /* "hidden" must win over label and flex styles */
 .fabbar{border:2px solid var(--teal);border-radius:8px;padding:10px 14px;margin-bottom:18px}
 .fabbar .status{margin:6px 0 0}
@@ -304,7 +328,7 @@ pre.out{white-space:pre-wrap;min-height:160px}
 const $=i=>document.getElementById(i);
 const KEY='fabric-designer-v1';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const NUM=['spines','leaves','asn','leafAsn','mtu','mSpine','mLeaf','spinePort','leafPort'];
+const NUM=['spines','leaves','borders','asn','leafAsn','mtu','mSpine','mLeaf','spinePort','leafPort'];
 // Designs saved before tenants became a list had one vrf / l3vni / l3vlan: convert them
 function migrate(o){
  if(!o||typeof o!=='object')return o;
@@ -316,8 +340,8 @@ function migrate(o){
 }
 const EXISTING=[10,11,12,13,21,22,23];
 
-const def=()=>({name:'DC1',ospf:'UNDERLAY',spines:2,leaves:4,spinePrefix:'DC1-SPINE-',leafPrefix:'DC1-LEAF-',underlay:'ospf',asn:65000,leafAsn:65101,mtu:9216,agw:'0000.2222.3333',mgmt:'10.50.99.0/24',mSpine:31,mLeaf:41,lo0:'10.0.0.0/24',lo1:'10.0.1.0/24',p2p:'10.1.0.0/24',spinePort:1,leafPort:1,vrfs:[{name:'TENANT-A',l3vni:50000,l3vlan:3000}],nets:[{vlan:10,name:'USERS',vni:10010,vrf:'TENANT-A',gw:'192.168.10.1/24'},{vlan:20,name:'SERVERS',vni:10020,vrf:'TENANT-A',gw:'192.168.20.1/24'}],macs:{},sel:''});
-const PRESETS={lab:{spines:2,leaves:4},small:{spines:2,leaves:8},pod:{spines:4,leaves:16,p2p:'10.1.0.0/23'}};
+const def=()=>({name:'DC1',ospf:'UNDERLAY',spines:2,leaves:4,spinePrefix:'DC1-SPINE-',leafPrefix:'DC1-LEAF-',underlay:'ospf',asn:65000,leafAsn:65101,mtu:9216,agw:'0000.2222.3333',mgmt:'10.50.99.0/24',mSpine:31,mLeaf:41,lo0:'10.0.0.0/24',lo1:'10.0.1.0/24',p2p:'10.1.0.0/24',spinePort:1,leafPort:1,vrfs:[{name:'TENANT-A',l3vni:50000,l3vlan:3000}],nets:[{vlan:10,name:'USERS',vni:10010,vrf:'TENANT-A',gw:'192.168.10.1/24'},{vlan:20,name:'SERVERS',vni:10020,vrf:'TENANT-A',gw:'192.168.20.1/24'}],borders:0,borderPrefix:'',macs:{},sel:''});
+const PRESETS={mini:{spines:1,leaves:2},lab:{spines:2,leaves:4},small:{spines:2,leaves:8},pod:{spines:4,leaves:16,p2p:'10.1.0.0/23'}};
 let S;
 
 // ---------- IP helpers ----------
@@ -325,13 +349,14 @@ const ip2n=s=>s.split('.').reduce((a,b)=>a*256+ +b,0);
 const n2ip=n=>[3,2,1,0].map(k=>Math.floor(n/256**k)%256).join('.');
 function cidr(s){const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(String(s).trim());if(!m)return null;const o=m.slice(1,5).map(Number),len=+m[5];if(o.some(x=>x>255)||len>32)return null;const size=2**(32-len);const base=Math.floor(ip2n(o.join('.'))/size)*size;return{base,size,len}}
 const pad=n=>String(n).padStart(2,'0');
-const mkey=d=>(d.role==='spine'?'s':'l')+(d.i+1);
+const mkey=d=>d.border?'b'+(d.b+1):(d.role==='spine'?'s':'l')+(d.i+1);
+const bPrefix=s=>s.borderPrefix||String(s.leafPrefix||'').replace(/LEAF/i,'BGW')||s.name+'-BGW-';
 const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'fabric';
 
 // ---------- the model ----------
 function model(){
  const err=[],warn=[],s=S;
- const nS=Math.max(1,Math.min(4,s.spines|0)),nL=Math.max(1,Math.min(32,s.leaves|0));
+ const nS=Math.max(1,Math.min(4,s.spines|0)),nH=Math.max(1,Math.min(32,s.leaves|0)),nB=Math.max(0,Math.min(2,s.borders|0)),nL=nH+nB;
  const mg=cidr(s.mgmt),l0=cidr(s.lo0),l1=cidr(s.lo1),pp=cidr(s.p2p);
  const bad=[];
  if(!mg){err.push('Management subnet is not a valid CIDR (for example 10.50.99.0/24).');bad.push('mgmt')}
@@ -340,9 +365,11 @@ function model(){
  if(!pp){err.push('Point-to-point pool is not a valid CIDR.');bad.push('p2p')}
  const ebgp=s.underlay==='ebgp';
  const sp=[...Array(nS)].map((_,i)=>({name:s.spinePrefix+pad(i+1),role:'spine',i,links:[],evpn:[]}));
- const lf=[...Array(nL)].map((_,j)=>({name:s.leafPrefix+pad(j+1),role:'leaf',i:j,links:[],evpn:[]}));
+ const lf=[...Array(nL)].map((_,j)=>j<nH?{name:s.leafPrefix+pad(j+1),role:'leaf',i:j,links:[],evpn:[]}:{name:bPrefix(s)+pad(j-nH+1),role:'leaf',border:true,b:j-nH,i:j,links:[],evpn:[]});
  const all=[...sp,...lf];
- if(new Set(all.map(d=>d.name)).size<all.length){err.push('Spine and leaf names overlap; use different prefixes.');bad.push('spinePrefix','leafPrefix')}
+ if((s.borders|0)>2||(s.borders|0)<0)warn.push('Border switches: 0 to 2. Using '+nB+'.');
+ if(nS===1)warn.push('One spine: no redundancy. If it reloads, the whole fabric stops forwarding. Fine for a lab.');
+ if(new Set(all.map(d=>d.name)).size<all.length){err.push('Switch names overlap; use different spine, leaf and border prefixes.');bad.push('spinePrefix','leafPrefix','borderPrefix')}
  all.forEach((d,k)=>{
   if(mg){const h=d.role==='spine'?s.mSpine+d.i:s.mLeaf+d.i;d.mgmtHost=h;d.mgmt=h>0&&h<mg.size-1?n2ip(mg.base+h):null}
   if(l0)d.lo0=k+1<l0.size-1?n2ip(l0.base+k+1):null;
@@ -386,6 +413,30 @@ function model(){
  all.forEach(d=>{const mac=s.macs[mkey(d)];if(mac&&!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac))err.push(`MAC for ${d.name} should look like 0c:9b:a0:cb:00:00.`)});
  const macs=all.map(d=>s.macs[mkey(d)]).filter(Boolean).map(m=>m.toLowerCase());
  if(new Set(macs).size<macs.length)err.push('Two devices have the same MAC address.');
+ // ---- host ports
+ const portIps={};
+ for(const[k,ps]of Object.entries(s.ports||{})){
+  const leaf=lf.find(d=>mkey(d)===k);
+  if(!leaf){if((ps||[]).length)warn.push(`${ps.length} host port(s) belong to a leaf that is no longer in the design; they are not saved.`);continue}
+  if(leaf.border){if((ps||[]).length)err.push(`${leaf.name} is a border switch; move its host ports to a leaf.`);continue}
+  const up=new Set(leaf.links.map(l=>+l.port.split('/')[1])),seen=new Set();
+  for(const p of ps||[]){
+   const where=`${leaf.name} Ethernet1/${p.n}`;
+   if(!(p.n>=1&&p.n<=64))err.push(`${leaf.name}: host port number ${p.n} must be 1 to 64.`);
+   else if(up.has(+p.n))err.push(`${where} is a fabric uplink; choose another port for the host.`);
+   if(seen.has(+p.n))err.push(`${where} is used twice.`);seen.add(+p.n);
+   const n=s.nets.find(x=>+x.vlan===+p.vlan);
+   if(!n){err.push(`${where}: VLAN ${p.vlan} is not one of the tenant networks.`);continue}
+   if(p.description&&!/^[A-Za-z0-9 _.-]{1,40}$/.test(p.description))err.push(`${where}: the description may only use letters, digits, spaces, - _ and .`);
+   if(p.host_ip){
+    const ip=String(p.host_ip).split('/')[0],c=cidr(n.gw);
+    if(!/^\d+\.\d+\.\d+\.\d+$/.test(ip))err.push(`${where}: host IP ${p.host_ip} is not an IPv4 address.`);
+    else if(c&&(ip2n(ip)<=c.base||ip2n(ip)>=c.base+c.size-1))warn.push(`${where}: host IP ${ip} is not in VLAN ${n.vlan}'s subnet (${n.gw}).`);
+    else if(ip===String(n.gw).split('/')[0])err.push(`${where}: host IP ${ip} is the gateway address.`);
+    if(portIps[ip])err.push(`Host IP ${ip} is used on ${portIps[ip]} and ${where}.`);else portIps[ip]=where;
+   }
+  }
+ }
  // ---- against every other fabric on automation1 (the registry)
  for(const f of (REG||[])){
   if(f.name===slug(s.name))continue;
@@ -406,7 +457,7 @@ function model(){
   const theirAs=new Set(sw.map(x=>+x.bgp_asn).filter(Boolean)),sharedAs=[...new Set(all.map(d=>+d.asn))].filter(a=>theirAs.has(a));
   if(sharedAs.length)warn.push(`BGP AS ${sharedAs.join(', ')} is also used by fabric ${t}. Fine for separate labs; connected fabrics need their own AS.`);
  }
- return{sp,lf,all,links,err,warn,bad,ebgp,nS,nL,pp};
+ return{sp,lf,all,links,err,warn,bad,ebgp,nS,nL,nH,nB,pp,hl:lf.filter(d=>!d.border)};
 }
 
 // ---------- NX-OS config preview ----------
@@ -434,6 +485,7 @@ function cfg(d){
   s.nets.forEach(n=>L.push(`  member vni ${n.vni}`,'    ingress-replication protocol bgp'));
   s.vrfs.forEach(v=>L.push(`  member vni ${v.l3vni} associate-vrf`));L.push('');
  }
+ if(leaf)(s.ports&&s.ports[mkey(d)]||[]).forEach(p=>L.push(`interface Ethernet1/${p.n}`,...(p.description?[`  description ${p.description}`]:[]),'  switchport',`  switchport access vlan ${p.vlan}`,'  no shutdown',''));
  if(!ebgp)L.push(`router ospf ${s.ospf}`,`  router-id ${d.lo0}`,'');
  L.push(`router bgp ${d.asn}`,`  router-id ${d.lo0}`);
  if(ebgp){
@@ -470,11 +522,15 @@ function files(m){
   'tenant_networks:',...s.nets.flatMap(n=>[`  - vlan: ${n.vlan}`,`    name: ${n.name}`,`    vni: ${n.vni}`,`    vrf: ${n.vrf}`,...(n.gw?[`    gateway: ${n.gw}`]:[]),'    suppress_arp: true']),'',
   '# Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml',
   'leaf_tcam_carving:','  - hardware access-list tcam region racl 1024','  - hardware access-list tcam region vpc-convergence 0','  - hardware access-list tcam region arp-ether 256 double-wide'];
- const hv=d=>[`role: ${d.role}`,`mgmt_ip: ${d.mgmt}`,`loopback0: ${d.lo0}/32`,...(d.role==='leaf'?[`loopback1: ${d.lo1}/32`]:[]),`bgp_asn: ${d.asn}`,
+ const hv=d=>[`role: ${d.role}`,...(d.border?['border: true']:[]),`mgmt_ip: ${d.mgmt}`,`loopback0: ${d.lo0}/32`,...(d.role==='leaf'?[`loopback1: ${d.lo1}/32`]:[]),`bgp_asn: ${d.asn}`,
   'p2p_links:',...d.links.flatMap(l=>[`  - port: ${l.port}`,`    ip: ${l.ip}/31`,`    peer: ${l.peer}`,`    peer_port: ${l.peerPort}`,`    peer_ip: ${l.peerIp}`,`    peer_asn: ${l.peerAsn}`]),
   'evpn_peers:',...d.evpn.flatMap(p=>[`  - name: ${p.name}`,`    ip: ${p.ip}`,`    asn: ${p.asn}`])];
  const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/fabric.yaml`]:gv.join('\n')+'\n'};
  m.all.forEach(d=>fm[`host_vars/${d.name}.yaml`]=hv(d).join('\n')+'\n');
+ const ep=m.lf.filter(d=>(s.ports&&s.ports[mkey(d)]||[]).length);
+ fm[`group_vars/${g}/endpoints.yaml`]=['# Host ports, from the fabric designer: switch -> list of access ports',
+  ep.length?'endpoints:':'endpoints: {}',
+  ...ep.flatMap(d=>[`  ${d.name}:`,...[...s.ports[mkey(d)]].sort((a,b)=>a.n-b.n).flatMap(p=>[`    - port: Ethernet1/${p.n}`,`      vlan: ${p.vlan}`,...(p.description?[`      description: ${/^(\d+(\.\d+)?|true|false|yes|no|on|off|null|~)$/i.test(p.description)||/^[ ]|[ ]$/.test(p.description)?JSON.stringify(p.description):p.description}`]:[]),...(p.host_ip?[`      host_ip: ${ipWithLen(p.host_ip,netOf(p.vlan))}`]:[])])])].join('\n')+'\n';
  fm['design.json']=designJson();
  FM={name:slug(s.name),files:fm};
  o.push(`# Fabric ${s.name}: ${m.nS} spines, ${m.nL} leaves, ${s.underlay==='ospf'?'OSPF underlay + iBGP EVPN':'eBGP underlay + eBGP EVPN'}`,
@@ -483,6 +539,7 @@ function files(m){
   `cat > ${dir}/inventory.yaml <<'EOF'`,...inv,'EOF','',
   `cat > ${dir}/group_vars/${g}/fabric.yaml <<'EOF'`,...gv,'EOF','');
  m.all.forEach(d=>o.push(`cat > ${dir}/host_vars/${d.name}.yaml <<'EOF'`,...hv(d),'EOF',''));
+ o.push(`cat > ${dir}/group_vars/${g}/endpoints.yaml <<'EOF'`,...fm[`group_vars/${g}/endpoints.yaml`].trimEnd().split('\n'),'EOF','');
  o.push(`ansible-inventory -i ${dir}/inventory.yaml --graph`);
  return o.join('\n');
 }
@@ -500,8 +557,8 @@ function draw(m){
   h+=`<text x="${a.x+(b.x-a.x)*u}" y="${a.y+20+(b.y-a.y-40)*u+4}" font-size="10" fill="var(--soft)" text-anchor="middle">${esc(L.bPort.replace('Ethernet','e'))}</text>`});
  const box=(d,p,w,c)=>`<rect x="${p.x-w/2}" y="${p.y-20}" width="${w}" height="40" rx="6" fill="${c}"/><text x="${p.x}" y="${p.y-2}" font-size="${w<70?10:13}" font-weight="700" fill="#fff" text-anchor="middle">${esc(d.name)}</text><text x="${p.x}" y="${p.y+13}" font-size="10" fill="#fff" text-anchor="middle" opacity=".9">AS ${d.asn}</text>`;
  m.sp.forEach(d=>h+=box(d,sx[d.i],sw,'var(--teal)'));
- m.lf.forEach(d=>h+=box(d,lx[d.i],bw,'var(--claret)'));
- h+=`<text x="8" y="16" font-size="12" fill="var(--soft)">Spines</text><text x="8" y="${H-6}" font-size="12" fill="var(--soft)">Leaves</text>`;
+ m.lf.forEach(d=>h+=box(d,lx[d.i],bw,d.border?'#5b4a86':'var(--claret)'));
+ h+=`<text x="8" y="16" font-size="12" fill="var(--soft)">Spines</text><text x="8" y="${H-6}" font-size="12" fill="var(--soft)">Leaves${m.nB?' and border':''}</text>`;
  svg.innerHTML=h;
 }
 
@@ -511,10 +568,11 @@ function render(){
  M=model();const m=M,s=S;
  document.querySelectorAll('#f input').forEach(e=>e.classList.toggle('bad',m.bad.includes(e.dataset.k)));
  draw(m);
+ $('borderPrefix').placeholder=bPrefix({...s,borderPrefix:''});
  const sessions=m.ebgp?2*m.links.length:m.links.length;
  $('figs').innerHTML=[[m.all.length,'switches'],[m.links.length,'fabric links'],[m.pp?`${2*m.links.length}/${m.pp.size}`:'–','P2P addresses used'],[sessions,'BGP sessions'],[s.nets.length,'tenant networks']].map(([b,t])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
  $('issues').innerHTML=m.err.map(e=>`<li class="err">${esc(e)}</li>`).join('')+m.warn.map(e=>`<li class="warn">${esc(e)}</li>`).join('')+(m.err.length+m.warn.length?'':'<li class="ok">Design checks pass: addresses fit their pools and nothing overlaps.</li>');
- $('iptab').innerHTML='<thead><tr><th>Switch</th><th>Role</th><th>Mgmt0</th><th>Loopback0</th><th>Loopback1 (VTEP)</th><th>BGP AS</th><th>POAP MAC</th></tr></thead><tbody>'+m.all.map(d=>`<tr><td>${esc(d.name)}</td><td>${d.role}</td><td>${esc(d.mgmt||'–')}</td><td>${esc(d.lo0?d.lo0+'/32':'–')}</td><td>${d.role==='leaf'?esc(d.lo1?d.lo1+'/32':'–'):''}</td><td>${d.asn}</td><td>${esc(s.macs[mkey(d)]||'')}</td></tr>`).join('')+'</tbody>';
+ $('iptab').innerHTML='<thead><tr><th>Switch</th><th>Role</th><th>Mgmt0</th><th>Loopback0</th><th>Loopback1 (VTEP)</th><th>BGP AS</th><th>POAP MAC</th></tr></thead><tbody>'+m.all.map(d=>`<tr><td>${esc(d.name)}</td><td>${d.border?'border':d.role}</td><td>${esc(d.mgmt||'–')}</td><td>${esc(d.lo0?d.lo0+'/32':'–')}</td><td>${d.role==='leaf'?esc(d.lo1?d.lo1+'/32':'–'):''}</td><td>${d.asn}</td><td>${esc(s.macs[mkey(d)]||'')}</td></tr>`).join('')+'</tbody>';
  $('cabtab').innerHTML='<thead><tr><th>Link</th><th>Spine</th><th>Spine port</th><th>Spine IP</th><th>Leaf</th><th>Leaf port</th><th>Leaf IP</th><th>Subnet</th></tr></thead><tbody>'+m.links.map(L=>`<tr><td>${L.n}</td><td>${esc(L.a.name)}</td><td>${L.aPort}</td><td>${L.aIp}</td><td>${esc(L.b.name)}</td><td>${L.bPort}</td><td>${L.bIp}</td><td>${L.net}</td></tr>`).join('')+'</tbody>';
  const sel=$('sel'),names=m.all.map(d=>d.name);
  if(!names.includes(s.sel))s.sel=m.lf[0]?.name||names[0];
@@ -524,6 +582,7 @@ function render(){
  $('cfg').textContent=ok?cfg(m.all.find(d=>d.name===s.sel)):'Fix the design issues above to see the config.';
  $('script').textContent=ok?files(m):'Fix the design issues above to generate the files.';
  $('copycfg').disabled=$('copyall').disabled=!ok;
+ updPorts();
  if(API){$('diffbox').hidden=true;updDeploy()}
  $('u-ospf').setAttribute('aria-pressed',s.underlay==='ospf');$('u-ebgp').setAttribute('aria-pressed',s.underlay==='ebgp');
  $('leafasnwrap').style.display=m.ebgp?'':'none';$('asnlabel').textContent=m.ebgp?'Spine AS':'BGP AS';
@@ -540,14 +599,14 @@ function renderMacs(){
  const m=model();
  $('macs').innerHTML='<div class="grid2">'+m.all.map(d=>`<label><span>${esc(d.name)}</span><input id="mac-${mkey(d)}" data-mac="${mkey(d)}" placeholder="0c:xx:xx:xx:00:00" value="${esc(S.macs[mkey(d)]||'')}"></label>`).join('')+'</div>';
 }
-function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>e.value=S[e.dataset.k]);renderVrfs();renderNets();renderMacs()}
+function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>e.value=S[e.dataset.k]);renderVrfs();renderNets();renderMacs();renderPorts()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function load(){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}}
 
 // ---------- events ----------
 $('f').addEventListener('input',e=>{
  const t=e.target;
- if(t.dataset.k){S[t.dataset.k]=NUM.includes(t.dataset.k)?+t.value:t.value;if(['spines','leaves','spinePrefix','leafPrefix'].includes(t.dataset.k))renderMacs()}
+ if(t.dataset.k){S[t.dataset.k]=NUM.includes(t.dataset.k)?+t.value:t.value;if(['spines','leaves','borders','spinePrefix','leafPrefix','borderPrefix'].includes(t.dataset.k)){renderMacs();renderPorts()}}
  else if(t.dataset.n!==undefined){const n=S.nets[+t.dataset.n];n[t.dataset.f]=['vlan','vni'].includes(t.dataset.f)?+t.value:t.value}
  else if(t.dataset.v!==undefined){
   const v=S.vrfs[+t.dataset.v];
@@ -577,6 +636,85 @@ $('copycfg').addEventListener('click',()=>copy('cfg','cfgmsg'));
 $('copyall').addEventListener('click',()=>copy('script','allmsg'));
 const ro=new ResizeObserver(()=>M&&draw(M));ro.observe($('topo'));
 
+// ---------- host ports ----------
+let PL='l1',DCIMG=[];   // DCIMG: management IPs of DCI switches, kept free for them                      // the leaf shown in Host ports (a position key, like the MACs)
+const portsOf=k=>((S.ports||{})[k]||[]);
+const netOf=v=>S.nets.find(n=>+n.vlan===+v);
+const gwIp=n=>n&&n.gw?String(n.gw).split('/')[0]:'';
+const ipWithLen=(ip,n)=>!ip?'':(String(ip).includes('/')?ip:ip+'/'+(String(n&&n.gw||'').split('/')[1]||'24'));
+function freeHostIp(vlan,skip){
+ const n=netOf(vlan),c=n&&cidr(n.gw);if(!c)return '';
+ const used=new Set(Object.values(S.ports||{}).flat().filter(p=>p!==skip).map(p=>String(p.host_ip||'').split('/')[0]));
+ used.add(gwIp(n));
+ for(let h=11;h<c.size-1;h++){const ip=n2ip(c.base+h);if(!used.has(ip))return ip+'/'+String(n.gw).split('/')[1]}
+ return '';
+}
+function renderPorts(){
+ const m=M||model(),sel=$('portleaf');
+ if(!m.hl.some(d=>mkey(d)===PL))PL=m.hl[0]?mkey(m.hl[0]):'l1';
+ sel.innerHTML=m.hl.map(d=>`<option value="${mkey(d)}"${mkey(d)===PL?' selected':''}>${esc(d.name)}</option>`).join('');
+ const opts=v=>S.nets.map(n=>`<option value="${esc(n.vlan)}"${+n.vlan===+v?' selected':''}>VLAN ${esc(n.vlan)} ${esc(n.name)} (${esc(n.vrf)})</option>`).join('');
+ $('portrows').innerHTML=portsOf(PL).map((p,i)=>`<tr><td><span class="muted">Ethernet1/</span><input id="pp${i}" data-p="${i}" data-f="n" type="number" min="1" max="64" value="${esc(p.n)}" aria-label="Port number" style="width:5em"></td><td><select id="pv${i}" data-p="${i}" data-f="vlan" aria-label="Network">${opts(p.vlan)}</select></td><td><input id="pd${i}" data-p="${i}" data-f="description" value="${esc(p.description||'')}" maxlength="40" aria-label="Description"></td><td><input id="pi${i}" data-p="${i}" data-f="host_ip" value="${esc(p.host_ip||'')}" placeholder="optional" aria-label="Host IP" style="width:11em"></td><td class="cmd" id="pc${i}"></td><td><button type="button" class="x" data-delp="${i}" aria-label="Remove port">×</button></td></tr>`).join('')
+  ||'<tr><td colspan="6" class="muted">No host ports on this leaf yet.</td></tr>';
+ updPorts();
+}
+function updPorts(){
+ const m=M||model();
+ portsOf(PL).forEach((p,i)=>{const n=netOf(p.vlan),c=$('pc'+i);if(c)c.textContent=p.host_ip&&n&&n.gw?`ip ${ipWithLen(p.host_ip,n)} ${gwIp(n)}`:'-'});
+ const leafName=k=>(m.lf.find(d=>mkey(d)===k)||{}).name;
+ const rows=Object.entries(S.ports||{}).flatMap(([k,ps])=>(ps||[]).map(p=>({k,leaf:leafName(k),p})));
+ $('porttab').innerHTML='<thead><tr><th>Leaf</th><th>Port</th><th>VLAN</th><th>Tenant</th><th>Description</th><th>Host IP</th><th>Gateway</th></tr></thead><tbody>'
+  +rows.map(({k,leaf,p})=>{const n=netOf(p.vlan);return `<tr data-pl="${k}" tabindex="0"><td>${esc(leaf||'(leaf not in design)')}</td><td>Ethernet1/${esc(p.n)}</td><td>${esc(p.vlan)}${n?' '+esc(n.name):''}</td><td>${esc(n?n.vrf:'-')}</td><td>${esc(p.description||'')}</td><td>${esc(p.host_ip||'-')}</td><td>${esc(gwIp(n)||'-')}</td></tr>`}).join('')
+  +(rows.length?'':'<tr><td colspan="7" class="muted">No host ports yet.</td></tr>')+'</tbody>';
+ const up=m.lf.find(d=>mkey(d)===PL);
+ $('portnote').textContent=up?`Fabric uplinks on ${up.name}: ${up.links.map(l=>l.port).join(', ')||'-'} (not available for hosts).`:'';
+}
+$('portleaf').addEventListener('change',e=>{PL=e.target.value;renderPorts()});
+$('addport').addEventListener('click',()=>{
+ const m=M||model(),leaf=m.hl.find(d=>mkey(d)===PL);if(!leaf||!S.nets.length)return;
+ const taken=new Set([...leaf.links.map(l=>+l.port.split('/')[1]),...portsOf(PL).map(p=>+p.n)]);
+ let n=10;while(taken.has(n)&&n<64)n++;
+ const vlan=+S.nets[0].vlan;
+ S.ports=S.ports||{};(S.ports[PL]=S.ports[PL]||[]).push({n,vlan,description:'',host_ip:''});
+ const p=S.ports[PL][S.ports[PL].length-1];p.host_ip=freeHostIp(vlan,p);
+ renderPorts();render();
+});
+$('portrows').addEventListener('input',e=>{
+ const t=e.target;if(t.dataset.p===undefined)return;
+ const p=portsOf(PL)[+t.dataset.p];if(!p)return;
+ if(t.dataset.f==='n')p.n=+t.value;
+ else if(t.dataset.f==='vlan'){
+  p.vlan=+t.value;
+  const c=cidr(netOf(p.vlan)&&netOf(p.vlan).gw),ip=String(p.host_ip||'').split('/')[0];
+  if(c&&(!ip||ip2n(ip)<c.base||ip2n(ip)>=c.base+c.size)){p.host_ip=freeHostIp(p.vlan,p);const f=$('pi'+t.dataset.p);if(f)f.value=p.host_ip}
+ }
+ else p[t.dataset.f]=t.value.trim();
+ render();
+});
+$('portrows').addEventListener('click',e=>{const t=e.target.closest('[data-delp]');if(!t)return;S.ports[PL].splice(+t.dataset.delp,1);renderPorts();render()});
+for(const ev of ['click','keydown'])$('porttab').addEventListener(ev,e=>{if(ev==='keydown'&&e.key!=='Enter')return;const t=e.target.closest('[data-pl]');if(t){PL=t.dataset.pl;renderPorts();$('portleaf').focus()}});
+// Ports saved by hand in endpoints.yaml, read into the design the first time a fabric is opened
+function importPorts(text){
+ const m=model(),byName={};m.lf.forEach(d=>byName[d.name]=mkey(d));
+ const out={};let cur=null,item=null;
+ for(const raw of String(text||'').split('\n')){
+  let x=raw.match(/^  ([A-Za-z0-9_.-]+):\s*$/);if(x){cur=byName[x[1]]||null;item=null;continue}
+  x=raw.match(/^\s+-\s+port:\s*"?Ethernet1\/(\d+)"?\s*$/i);if(x&&cur){item={n:+x[1],vlan:0,description:'',host_ip:''};(out[cur]=out[cur]||[]).push(item);continue}
+  x=raw.match(/^\s+(vlan|description|host_ip):\s*(.*)$/);if(x&&item){item[x[1]]=x[1]==='vlan'?+x[2]:unq(x[2])}
+ }
+ return out;
+}
+async function ensurePorts(name){
+ if(S.ports!==undefined||!API)return;
+ try{
+  const r=await fetch(`/api/fabrics/${name}`,{cache:'no-store'});
+  const files=r.ok?(await r.json()).files:{};
+  const f=Object.keys(files).find(k=>/^group_vars\/[^/]+\/endpoints\.yaml$/.test(k));
+  S.ports=f?importPorts(files[f]):{};
+ }catch(e){S.ports={}}
+ renderPorts();render();
+}
+
 // ---------- platform API (only when the page is served by automation1) ----------
 let API=false,RUN=false,FM=null,GITN=0,CHANGED=0,REG=null,BASE=null;
 const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
@@ -585,11 +723,12 @@ async function apiCheck(){
  if(!/^https?:$/.test(location.protocol)||location.hostname.endsWith('claude.ai'))return;
  let j;
  try{const r=await fetch('/api/health',{cache:'no-store'});if(!r.ok)return;j=await r.json();if(j.status!=='ok')return}catch(e){return}
- API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('opslink').hidden=false;$('reglink').hidden=false;$('fabbar').hidden=false;$('apihost').textContent=location.host;
+ API=true;$('deploy').hidden=false;$('deploylink').hidden=false;$('opslink').hidden=false;$('reglink').hidden=false;$('dcilink').hidden=false;$('edgelink').hidden=false;$('fabbar').hidden=false;$('apihost').textContent=location.host;
  if(!j.ansible_found)status('runmsg','ansible-playbook not found on automation1','bad');
  updDeploy();
  if(FM){$('cmsg').value=`${FM.name}: design update from the designer`}
  await regLoad();
+ if((REG||[]).some(f=>f.name===slug(S.name)))await ensurePorts(slug(S.name));else if(S.ports===undefined)S.ports={};
  {const f=REG&&REG.find(x=>x.name===slug(S.name));if(f&&f.design&&canon(Object.assign(def(),migrate(f.design)))===canon(S))BASE=canon(S);}
  if(FM&&!Object.values(S.macs).some(Boolean))loadMacs();
  gitRefresh();
@@ -665,6 +804,15 @@ function risks(cur){
    if((y.gateway||'')!==(x.gateway||''))W.push(`<b>VLAN ${e(x.vlan)}</b>: gateway changes from ${e(x.gateway||'none')} to ${e(y.gateway||'none')}. Hosts in this VLAN use it as their default gateway.`);
   }
  }
+ const ek=Object.keys(FM.files).find(p=>p.endsWith('/endpoints.yaml'));
+ if(ek&&cur[ek]){
+  const parse=t=>{const o={};let sw=null;for(const raw of t.split('\n')){let x=raw.match(/^  ([A-Za-z0-9_.-]+):\s*$/);if(x){sw=x[1];continue}x=raw.match(/^\s+-\s+port:\s*"?(\S+?)"?\s*$/);if(x&&sw){o[sw+' '+x[1]]={vlan:null};continue}x=raw.match(/^\s+vlan:\s*(\d+)/);if(x&&sw){const k=Object.keys(o).filter(k=>k.startsWith(sw+' ')).pop();if(k)o[k].vlan=+x[1]}}return o};
+  const op=parse(cur[ek]),np=parse(FM.files[ek]);
+  for(const[k,v]of Object.entries(op)){
+   if(!np[k])W.push(`Host port <b>${e(k)}</b> is removed from the design. The tenant playbook does not clear it, so the switch keeps it in VLAN ${e(v.vlan)}.`);
+   else if(np[k].vlan!==v.vlan)W.push(`Host port <b>${e(k)}</b> moves from VLAN ${e(v.vlan)} to VLAN ${e(np[k].vlan)}. The host needs an address in the new subnet.`);
+  }
+ }
  const oi=invHosts(cur['inventory.yaml']),ni=invHosts(FM.files['inventory.yaml']);
  for(const[h,a]of Object.entries(oi)){
   const b=ni[h];
@@ -732,29 +880,30 @@ function designJson(){const o={...S};delete o.sel;return JSON.stringify(o,null,1
 // The same design always gives the same text, whatever order its keys are in
 function canon(o){if(Array.isArray(o))return '['+o.map(canon).join(',')+']';if(o&&typeof o==='object')return '{'+Object.keys(o).filter(k=>k!=='sel').sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join(',')+'}';return JSON.stringify(o)}
 async function regLoad(){
- try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)return;REG=(await r.json()).fabrics}catch(e){return}
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)return;const j=await r.json();REG=j.fabrics;DCIMG=[...(j.dcis||[]),...(j.edges||[])].map(d=>d.design&&d.design.mgmt).filter(Boolean)}catch(e){return}
  const cur=slug(S.name),sel=$('fabsel');
  sel.innerHTML=REG.map(f=>`<option value="${esc(f.name)}"${f.name===cur?' selected':''}>${esc(f.title)}${f.design?'':' (no saved design yet)'}</option>`).join('');
  $('copyfrom').innerHTML=REG.filter(f=>f.has_credentials).map(f=>`<option value="${esc(f.name)}">${esc(f.title)}</option>`).join('');
  render();
 }
-function openFabric(name){
+async function openFabric(name){
  const f=(REG||[]).find(x=>x.name===name);if(!f)return;
  if(BASE!==null&&canon(S)!==BASE&&slug(S.name)!==name&&!confirm('The design in this page has changes that are not saved on automation1. Open '+f.title+' anyway?'))return;
  if(!f.design){
   status('fabmsg',`${f.title} has no saved design yet. If this page already shows ${f.title}, use Review changes in Save and deploy (only design.json should be new), then Save. That creates its design.json, and it opens from automation1 from then on.`,'bad');
   return;
  }
- S=Object.assign(def(),migrate(f.design));S.sel='';BASE=canon(S);
- fill();render();status('fabmsg',`Opened ${f.title} from automation1.`,'good');
+ S=Object.assign(def(),migrate(f.design));S.sel='';
+ fill();render();await ensurePorts(f.name);BASE=canon(S);
+ status('fabmsg',`Opened ${f.title} from automation1.`,'good');
 }
 // Free values for a new fabric, worked out from every fabric in the registry
 function suggest(name){
- const n={...JSON.parse(JSON.stringify(S)),name,spinePrefix:name+'-SPINE-',leafPrefix:name+'-LEAF-',macs:{},sel:''};
+ const n={...JSON.parse(JSON.stringify(S)),name,spinePrefix:name+'-SPINE-',leafPrefix:name+'-LEAF-',borderPrefix:name+'-BGW-',macs:{},ports:{},sel:''};
  const all=(REG||[]).flatMap(f=>f.switches||[]);
- const usedHosts=new Set([...EXISTING,...all.map(x=>+String(x.mgmt).split('.')[3])]);
+ const usedHosts=new Set([...EXISTING,...all.map(x=>+String(x.mgmt).split('.')[3]),...DCIMG.map(x=>+String(x).split('.')[3])]);
  for(let h=100;h<=150;h++)usedHosts.add(h);            // the DHCP range on automation1
- const nS=n.spines|0,nL=n.leaves|0,free=(a,c)=>[...Array(c)].every((_,i)=>a+i<254&&!usedHosts.has(a+i));
+ const nS=n.spines|0,nL=(n.leaves|0)+(n.borders|0),free=(a,c)=>[...Array(c)].every((_,i)=>a+i<254&&!usedHosts.has(a+i));
  for(let b=31;b<240;b+=20){const lb=b+(nS<=10?10:nS);if(free(b,nS)&&free(lb,nL)){n.mSpine=b;n.mLeaf=lb;break}}
  const oct=new Set(all.flatMap(x=>[x.loopback0,x.loopback1,...(x.p2p||[])]).filter(Boolean).map(a=>+String(a).split('.')[1]));
  for(const f of REG||[])if(f.design)for(const k of['lo0','lo1','p2p']){const c=cidr(f.design[k]);if(c)oct.add(Math.floor(c.base/65536)%256)}

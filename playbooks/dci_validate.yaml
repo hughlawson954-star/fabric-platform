@@ -1,0 +1,46 @@
+# Usage: ansible-playbook -i dci/<name>/inventory.yaml playbooks/dci_validate.yaml
+# Checks every DCI BGP session and shows the BGP routes in each tenant. Read-only.
+- name: Check the DCI
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Read each DCI BGP session
+      cisco.nxos.nxos_command:
+        commands:
+          - command: "show bgp vrf {{ item.vrf }} ipv4 unicast neighbors {{ item.peer_ip }}"
+            output: json
+      loop: "{{ dci_links }}"
+      loop_control:
+        label: "{{ item.vrf }} -> {{ item.peer }}"
+      register: nb
+
+    - name: Summarise the sessions
+      ansible.builtin.set_fact:
+        dci_sessions: "{{ dci_sessions | default([]) + [{'vrf': r.item.vrf, 'peer': r.item.peer, 'peer_ip': r.item.peer_ip, 'state': n.state | default('not found'), 'prefixes': n.TABLE_peraf.ROW_peraf.TABLE_persaf.ROW_persaf.pfxrecvd | default('?')}] }}"
+      vars:
+        row: "{{ r.stdout[0].TABLE_neighbor.ROW_neighbor | default({}) }}"
+        n: "{{ row[0] if row is sequence and row is not mapping else row }}"
+      loop: "{{ nb.results }}"
+      loop_control:
+        loop_var: r
+        label: "{{ r.item.vrf }} -> {{ r.item.peer }}"
+
+    - name: Each DCI session is Established
+      ansible.builtin.assert:
+        that: s.state == 'Established'
+        success_msg: "{{ s.vrf }} -> {{ s.peer }} ({{ s.peer_ip }}): Established, {{ s.prefixes }} prefixes received"
+        fail_msg: "{{ s.vrf }} -> {{ s.peer }} ({{ s.peer_ip }}): {{ s.state }}"
+      loop: "{{ dci_sessions }}"
+      loop_control:
+        loop_var: s
+        label: "{{ s.vrf }} -> {{ s.peer }}"
+
+    - name: BGP routes in each tenant VRF
+      cisco.nxos.nxos_command:
+        commands: "{{ dci_links | map(attribute='vrf') | unique | map('regex_replace', '^(.*)$', 'show ip route bgp vrf \\1') | list }}"
+      register: routes
+
+    - name: Route tables
+      ansible.builtin.debug:
+        msg: "{{ routes.stdout_lines }}"

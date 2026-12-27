@@ -1,0 +1,64 @@
+{# ASA config, from the edge designer: one inside interface per tenant, the outside (untrusted) interface,
+   tenant subnets, access lists between tenants and to the internet, PAT, and eBGP that sends each tenant
+   a default route. #}
+same-security-traffic permit inter-interface
+interface {{ inside_port }}
+ description Fabric {{ edge.fabric }} border
+ no shutdown
+{% for l in edge_links %}
+interface {{ inside_port }}.{{ l.dot1q }}
+ description {{ l.vrf }} to {{ l.peer }}
+ vlan {{ l.dot1q }}
+ nameif {{ l.nameif }}
+ security-level 50
+ ip address {{ l.ip }} {{ edge.mask }}
+{% endfor %}
+interface {{ outside_port }}
+ description Untrusted zone
+ nameif outside
+ security-level 0
+{% if outside.mode == 'dhcp' %}
+ ip address dhcp setroute
+{% else %}
+ ip address {{ outside.ip }} {{ outside.mask }}
+{% endif %}
+ no shutdown
+{% if outside.mode != 'dhcp' %}
+route outside 0.0.0.0 0.0.0.0 {{ outside.gateway }} 1
+{% endif %}
+{% for l in edge_links %}
+object-group network NET-{{ l.vrf }}
+{% for n in l.nets %}
+ network-object {{ n.net }} {{ n.mask }}
+{% endfor %}
+{% endfor %}
+object-group network NET-ALL-TENANTS
+{% for l in edge_links %}
+ group-object NET-{{ l.vrf }}
+{% endfor %}
+{% for l in edge_links %}
+{% for n in l.nets %}
+route {{ l.nameif }} {{ n.net }} {{ n.mask }} {{ l.peer_ip }} 1
+{% endfor %}
+{% endfor %}
+{# Access lists are written by their own task in edge.yaml (whole list at once, so the order is right) #}
+{% for l in edge_links if l.internet %}
+nat ({{ l.nameif }},outside) after-auto source dynamic NET-{{ l.vrf }} interface
+{% endfor %}
+{# Traceroute through the firewall: only the two ICMP error types a trace needs may come in from outside #}
+access-list OUTSIDE_IN extended permit icmp any any time-exceeded
+access-list OUTSIDE_IN extended permit icmp any any unreachable
+access-group OUTSIDE_IN in interface outside
+router bgp {{ bgp_asn }}
+ bgp log-neighbor-changes
+ address-family ipv4 unicast
+{% for l in edge_links %}
+  neighbor {{ l.peer_ip }} remote-as {{ l.peer_asn }}
+  neighbor {{ l.peer_ip }} description {{ l.peer }} {{ l.vrf }}
+  neighbor {{ l.peer_ip }} activate
+  neighbor {{ l.peer_ip }} default-originate
+{% endfor %}
+policy-map global_policy
+ class inspection_default
+  inspect icmp
+  inspect icmp error

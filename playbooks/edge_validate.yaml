@@ -1,0 +1,83 @@
+# Usage: ansible-playbook -i edge/<name>/inventory.yaml playbooks/edge_validate.yaml
+# Checks the edge: each tenant's eBGP session to the firewall, the default route in each tenant,
+# the firewall's outside address, and a ping to the internet from every tenant allowed out. Read-only.
+- name: Check the edge from the border switch
+  hosts: "*_borders"
+  gather_facts: false
+
+  tasks:
+    - name: Read each tenant's eBGP session to the firewall
+      cisco.nxos.nxos_command:
+        commands:
+          - command: "show bgp vrf {{ item.vrf }} ipv4 unicast neighbors {{ item.peer_ip }}"
+            output: json
+      loop: "{{ edge_links }}"
+      loop_control:
+        label: "{{ item.vrf }} -> {{ item.peer }}"
+      register: nb
+
+    - name: Summarise the sessions
+      ansible.builtin.set_fact:
+        edge_sessions: "{{ edge_sessions | default([]) + [{'vrf': r.item.vrf, 'peer': r.item.peer, 'peer_ip': r.item.peer_ip, 'state': n.state | default('not found'), 'prefixes': n.TABLE_peraf.ROW_peraf.TABLE_persaf.ROW_persaf.pfxrecvd | default('?')}] }}"
+      vars:
+        row: "{{ r.stdout[0].TABLE_neighbor.ROW_neighbor | default({}) }}"
+        n: "{{ row[0] if row is sequence and row is not mapping else row }}"
+      loop: "{{ nb.results }}"
+      loop_control:
+        loop_var: r
+        label: "{{ r.item.vrf }} -> {{ r.item.peer }}"
+
+    - name: Each session is Established and the firewall sends a default route
+      ansible.builtin.assert:
+        that:
+          - s.state == 'Established'
+          - s.prefixes | string == '1'
+        success_msg: "{{ s.vrf }} -> {{ s.peer }} ({{ s.peer_ip }}): Established, default route received"
+        fail_msg: "{{ s.vrf }} -> {{ s.peer }} ({{ s.peer_ip }}): {{ s.state }}, {{ s.prefixes }} prefixes received (expected 1: the default route)"
+      loop: "{{ edge_sessions }}"
+      loop_control:
+        loop_var: s
+        label: "{{ s.vrf }} -> {{ s.peer }}"
+
+    - name: Ping the internet from each tenant allowed out (source = the tenant's gateway)
+      cisco.nxos.nxos_command:
+        commands: "ping {{ edge.test_ip }} vrf {{ item.vrf }} source {{ item.source }} count 3"
+      loop: "{{ edge_links | selectattr('internet') | selectattr('source') | list }}"
+      loop_control:
+        label: "{{ item.vrf }} -> {{ edge.test_ip }}"
+      register: pings
+
+    - name: Internet reachable from each tenant allowed out
+      ansible.builtin.assert:
+        that: p.stdout[0] is search(' [1-9]\d* packets received')
+        success_msg: "{{ p.item.vrf }}: {{ (p.stdout[0] | regex_search('\\d+ packets transmitted.*loss')) }}"
+        fail_msg: "{{ p.item.vrf }}: no reply from {{ edge.test_ip }} - check the firewall's outside address, NAT and access list"
+      loop: "{{ pings.results }}"
+      loop_control:
+        loop_var: p
+        label: "{{ p.item.vrf }}"
+
+- name: Check the firewall
+  hosts: "*_firewalls"
+  gather_facts: false
+
+  tasks:
+    - name: Read the firewall
+      cisco.asa.asa_command:
+        commands:
+          - show interface ip brief
+          - show bgp summary
+          - show route
+          - show nat
+      register: fw
+
+    - name: Outside address, BGP, routes and NAT
+      ansible.builtin.debug:
+        msg: "{{ fw.stdout_lines }}"
+
+    - name: The outside interface has an address and a default route
+      ansible.builtin.assert:
+        that:
+          - fw.stdout[2] is search('S\*\s+0\.0\.0\.0 0\.0\.0\.0') or fw.stdout[2] is search('Gateway of last resort is \d')
+        success_msg: "Default route to the untrusted zone present"
+        fail_msg: "No default route on the firewall: is the outside interface up and does the GNS3 NAT node give it a DHCP address?"

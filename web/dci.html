@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCI designer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1);--purple:#5b4a86}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.alt{background:var(--card)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
+h3{font-size:18px;margin:18px 0 8px}
+a{color:var(--teal);font-weight:600}
+header p,.lead{color:var(--soft);max-width:72ch;margin:.4em 0 12px}
+.links{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap}
+.links a{text-decoration:none}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.alt input,.alt select{background:var(--bg)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:600}
+label span{display:block;margin-bottom:3px}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend{font-weight:800;font-size:18px;margin-bottom:8px;padding:0}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:700px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{min-height:44px;border:0;background:var(--card);cursor:pointer;padding:6px 8px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--teal);color:#fff;font-weight:600}
+.seg button:disabled{color:var(--soft);cursor:not-allowed}
+.btn{min-height:44px;padding:8px 14px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.note{font-size:13px;color:var(--soft);margin:4px 0 0}
+#issues{list-style:none;margin:0 0 14px;padding:0}
+#issues li{padding:8px 10px;border-radius:6px;margin-bottom:6px;font-size:14px}
+#issues .err{background:var(--claret);color:#fff}
+#issues .warn{border:1px solid var(--amber);color:var(--amber)}
+#issues .ok{border:1px solid var(--teal);color:var(--teal)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;font-variant-numeric:tabular-nums}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;line-height:1.45;max-height:520px;overflow:auto;margin:0}
+.alt pre{background:var(--bg)}
+.status{font-size:14px;font-weight:600}.status.good{color:var(--teal)}.status.bad{color:var(--claret)}
+#topo{width:100%;height:auto;display:block}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>DCI designer</h1>
+  <p>Join two fabrics through their border switches and a DCI switch. Pick the fabrics, the method and the DCI switch; the plan, configs and Ansible files follow. Each fabric is built in the fabric designer first, with one border switch.</p>
+  <nav class="links"><a href="/">Fabric designer</a><a href="/registry.html">Registry</a><a href="/ops.html">Operations</a><a href="/edge.html">Edge</a><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">DCI switch setup</a><a href="#deploy">Save and deploy</a></nav>
+ </div>
+</header>
+
+<section class="band alt">
+ <div class="wrap">
+  <div class="row">
+   <label style="flex:1 1 220px"><span>Open a saved DCI</span><select id="dcisel"><option value="">(new DCI)</option></select></label>
+   <button type="button" class="btn" id="dciopen">Open</button>
+  </div>
+  <p class="status" id="openmsg" role="status"></p>
+ </div>
+</section>
+
+<section class="band" id="design">
+ <div class="wrap cols">
+  <form id="f" autocomplete="off" onsubmit="return false">
+   <fieldset>
+    <legend>DCI</legend>
+    <div class="grid2">
+     <label><span>Name</span><input id="name" data-k="name"></label>
+     <label><span>MTU</span><input id="mtu" data-k="mtu" type="number"></label>
+    </div>
+    <p class="note" style="margin-top:10px">Method</p>
+    <div class="seg" role="group" aria-label="Method">
+     <button type="button" data-mode="vrflite">VRF-lite</button>
+     <button type="button" data-mode="multisite" disabled title="Next step">Multi-Site</button>
+     <button type="button" data-mode="stretched" disabled title="Next step">Stretched</button>
+    </div>
+    <p class="note" id="modenote"></p>
+   </fieldset>
+   <fieldset>
+    <legend>Sites</legend>
+    <div class="grid2">
+     <label><span>Site A fabric</span><select id="fa" data-k="fa"></select></label>
+     <label><span>Site B fabric</span><select id="fb" data-k="fb"></select></label>
+     <label><span>Site A border switch</span><select id="ba" data-k="ba"></select></label>
+     <label><span>Site B border switch</span><select id="bb" data-k="bb"></select></label>
+     <label><span>Site A border DCI port</span><input id="pa" data-k="pa"></label>
+     <label><span>Site B border DCI port</span><input id="pb" data-k="pb"></label>
+    </div>
+   </fieldset>
+   <fieldset>
+    <legend>DCI switch</legend>
+    <div class="grid2">
+     <label><span>Name</span><input id="core" data-k="core"></label>
+     <label><span>Management IP</span><input id="mgmt" data-k="mgmt"></label>
+     <label><span>BGP AS</span><input id="asn" data-k="asn" type="number"></label>
+     <label><span>Router ID</span><input id="rid" data-k="rid"></label>
+     <label><span>Port to site A</span><input id="ca" data-k="ca"></label>
+     <label><span>Port to site B</span><input id="cb" data-k="cb"></label>
+     <label><span>Link pool</span><input id="pool" data-k="pool"></label>
+     <label><span>First 802.1Q tag</span><input id="tag" data-k="tag" type="number"></label>
+    </div>
+    <p class="note">VRF-lite: one subinterface per tenant on each DCI link, tags counting up from the first tag.</p>
+   </fieldset>
+  </form>
+  <div>
+   <h2>Checks</h2>
+   <ul id="issues"></ul>
+   <svg id="topo" viewBox="0 0 640 300" role="img" aria-label="DCI topology"></svg>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="plan">
+ <div class="wrap">
+  <h2>Plan</h2>
+  <p class="lead" id="plannote"></p>
+  <h3>Cabling</h3>
+  <div class="scroll"><table id="cabtab"></table></div>
+  <h3>DCI links</h3>
+  <div class="scroll"><table id="linktab"></table></div>
+  <h3>Tenant networks across the sites</h3>
+  <div class="scroll"><table id="nettab"></table></div>
+ </div>
+</section>
+
+<section class="band" id="config">
+ <div class="wrap">
+  <h2>Config preview</h2>
+  <p class="lead">What the dci playbook sends. The fabric config on the border switches (underlay, overlay, tenants) is not touched.</p>
+  <label style="max-width:320px"><span>Switch</span><select id="sel"></select></label>
+  <pre id="cfg" style="margin-top:10px"></pre>
+ </div>
+</section>
+
+<section class="band alt" id="bootstrap">
+ <div class="wrap">
+  <h2>DCI switch setup</h2>
+  <p class="lead">The DCI switch is not part of a fabric, so it does not use POAP. Boot it, answer <b>yes</b> to "Abort Power On Auto Provisioning", <b>no</b> to the basic configuration dialog, set the admin password when asked (the same one as the fabric switches), then paste this on its console.</p>
+  <pre id="boot"></pre>
+  <p class="note">If the fabric switches log in with a user other than admin, add <code>username &lt;user&gt; password &lt;password&gt; role network-admin</code> before <code>end</code>. Then check from automation1: <code>ping <span id="bootip"></span></code>, and ssh to <span id="bootip2"></span> with the fabric login.</p>
+ </div>
+</section>
+
+<section class="band" id="deploy">
+ <div class="wrap">
+  <h2>Save and deploy</h2>
+  <p class="lead" id="apinote"></p>
+  <div id="apiui" hidden>
+   <h3>1 Save</h3>
+   <p class="note">Writes dci/<span id="dirname"></span>/ on automation1. A new DCI copies the switch login (connection.yaml and vault.yaml) from site A's fabric.</p>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn fill" id="save">Save</button><span class="status" id="savemsg" role="status"></span></div>
+   <pre id="savefiles" hidden style="margin-top:10px"></pre>
+   <h3>2 Commit to Git</h3>
+   <div class="row">
+    <label style="flex:1 1 320px"><span>Commit message</span><input id="cmsg"></label>
+    <label style="display:flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="cpush" style="width:auto;min-height:0"> Push to GitHub</label>
+    <button type="button" class="btn" id="commitbtn">Commit</button>
+   </div>
+   <p class="status" id="commitmsg" role="status"></p>
+   <h3>3 Run a playbook</h3>
+   <div class="row">
+    <label style="flex:0 1 260px"><span>Playbook</span><select id="pbk"><option value="dci">dci: configure the DCI</option><option value="dci_validate">dci_validate: check the DCI</option></select></label>
+    <button type="button" class="btn" id="dry">Dry run</button>
+    <button type="button" class="btn fill" id="run">Deploy</button>
+   </div>
+   <div class="panel" id="confirm" hidden>
+    <p id="confirmtext" style="margin-top:0"></p>
+    <div class="row"><button type="button" class="btn fill" id="confirmyes">Deploy</button><button type="button" class="btn" id="confirmno">Cancel</button></div>
+   </div>
+   <p class="status" id="runmsg" role="status"></p>
+   <pre id="out" style="min-height:120px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ip2n=s=>s.split('.').reduce((a,b)=>a*256+ +b,0);
+const n2ip=n=>[3,2,1,0].map(k=>Math.floor(n/256**k)%256).join('.');
+const isIp=s=>/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(String(s).trim())&&String(s).trim().split('.').every(x=>+x<256);
+function cidr(s){const m=/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/.exec(String(s||'').trim());if(!m||!isIp(m[1])||+m[2]>32)return null;const size=2**(32-+m[2]);return{base:Math.floor(ip2n(m[1])/size)*size,size,len:+m[2]}}
+const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'dci';
+const portN=p=>{const m=/^Ethernet1\/(\d+)$/i.exec(String(p||'').trim());return m?+m[1]:null};
+const NUM=['mtu','asn','tag'];
+const MODES={vrflite:'Layer 3 between the sites: each tenant VRF is handed off on a subinterface to the DCI switch, with eBGP per VRF. VLANs are not stretched, so each site needs its own subnets.'};
+let REG=null,DCIS=[],S,M,API=false,SAVED=false,RUN=false;
+
+const def=()=>({name:'DCI1',mode:'vrflite',mtu:9216,fa:'',fb:'',ba:'',bb:'',pa:'',pb:'',core:'DCI-01',mgmt:'',asn:65500,rid:'10.255.255.1',ca:'Ethernet1/1',cb:'Ethernet1/2',pool:'172.16.0.0/24',tag:101});
+const fab=n=>(REG||[]).find(f=>f.name===n);
+const borders=f=>(f&&f.switches||[]).filter(x=>x.border);
+const nextPort=sw=>'Ethernet1/'+(Math.max(0,...(sw&&sw.ports||[]).map(portN).filter(Boolean))+1);
+function usedMgmt(){return new Set((REG||[]).flatMap(f=>(f.switches||[]).map(x=>x.mgmt)))}
+function freeMgmt(){
+ const used=usedMgmt(),any=(REG||[]).flatMap(f=>f.switches||[])[0],base=any?any.mgmt.split('.').slice(0,3).join('.'):'10.50.99';
+ for(let h=91;h<250;h++){if(h>=100&&h<=150)continue;const ip=`${base}.${h}`;if(!used.has(ip))return ip}
+ return '';
+}
+
+// ---------- the model ----------
+function model(){
+ const s=S,err=[],warn=[],bad=[];
+ if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(s.name)){err.push('Name: letters, digits, - and _ (for example DCI1).');bad.push('name')}
+ const A=fab(s.fa),B=fab(s.fb);
+ if(!A||!B)err.push('Choose a fabric for each site.');
+ else if(A.name===B.name){err.push('Site A and site B must be different fabrics.');bad.push('fa','fb')}
+ const bA=A&&(A.switches||[]).find(x=>x.name===s.ba),bB=B&&(B.switches||[]).find(x=>x.name===s.bb);
+ for(const[f,b,k]of[[A,bA,'ba'],[B,bB,'bb']])if(f&&!b){
+  err.push(borders(f).length?`Choose ${f.title}'s border switch.`:`${f.title} has no border switch. In the fabric designer set Border switches to 1, save, and run day0 to tenant for it.`);bad.push(k)}
+ const sites=[{k:'a',f:A,b:bA,port:s.pa,core:s.ca},{k:'b',f:B,b:bB,port:s.pb,core:s.cb}];
+ for(const x of sites){
+  if(!x.b)continue;
+  if(!portN(x.port)){err.push(`${x.b.name}: the DCI port should look like Ethernet1/2.`);bad.push('p'+x.k)}
+  else if((x.b.ports||[]).map(portN).includes(portN(x.port))){err.push(`${x.b.name} ${x.port} is a fabric uplink; use a free port.`);bad.push('p'+x.k)}
+  if(!x.b.bgp_asn)err.push(`${x.b.name} has no BGP AS in its fabric files.`);
+ }
+ if(!/^[A-Za-z0-9_-]{1,40}$/.test(s.core)){err.push('DCI switch name: letters, digits, - and _.');bad.push('core')}
+ for(const[k,p]of[['ca',s.ca],['cb',s.cb]])if(!portN(p)){err.push(`DCI switch port ${p||'(empty)'} should look like Ethernet1/1.`);bad.push(k)}
+ if(portN(s.ca)&&portN(s.ca)===portN(s.cb)){err.push('The DCI switch needs a different port for each site.');bad.push('ca','cb')}
+ if(!isIp(s.mgmt)){err.push('DCI switch management IP is not a valid address.');bad.push('mgmt')}
+ else{
+  const who=(REG||[]).flatMap(f=>(f.switches||[]).filter(x=>x.mgmt===s.mgmt).map(x=>x.name));
+  if(who.length){err.push(`Management IP ${s.mgmt} is already used by ${who.join(', ')}.`);bad.push('mgmt')}
+  const h=+s.mgmt.split('.')[3];if(h>=100&&h<=150)warn.push(`${s.mgmt} is inside automation1's DHCP range (.100 to .150).`);
+  for(const d of DCIS)if(d.name!==slug(s.name)&&d.design&&d.design.mgmt===s.mgmt){err.push(`Management IP ${s.mgmt} is used by DCI ${d.design.name}.`);bad.push('mgmt')}
+ }
+ if(!isIp(s.rid)){err.push('Router ID should be an IPv4 address.');bad.push('rid')}
+ if(!(s.asn>=1&&s.asn<=4294967295)){err.push('DCI BGP AS should be 1 to 4294967295.');bad.push('asn')}
+ if(bA&&bB){
+  if(+bA.bgp_asn===+bB.bgp_asn)err.push(`Both border switches use AS ${bA.bgp_asn}. With VRF-lite each site needs its own AS, or eBGP drops the other site's routes as a loop. Give one fabric another AS in the fabric designer.`);
+  if([+bA.bgp_asn,+bB.bgp_asn].includes(+s.asn)){err.push(`The DCI switch AS ${s.asn} is also a fabric's AS; choose another, for example 65500.`);bad.push('asn')}
+ }
+ if(!(s.mtu>=1500&&s.mtu<=9216)){err.push('MTU should be 1500 to 9216.');bad.push('mtu')}
+ // tenants present in both sites
+ const vA=(A&&A.vrfs||[]).map(v=>v.name),vB=(B&&B.vrfs||[]).map(v=>v.name);
+ const vrfs=vA.filter(v=>vB.includes(v));
+ if(A&&B&&A!==B){
+  if(!vrfs.length)err.push(`${A.title} and ${B.title} share no tenant VRF names, so there is nothing to connect.`);
+  const only=[...vA.filter(v=>!vB.includes(v)).map(v=>`${v} (only in ${A.title})`),...vB.filter(v=>!vA.includes(v)).map(v=>`${v} (only in ${B.title})`)];
+  if(only.length)warn.push(`Not connected: ${only.join(', ')}.`);
+ }
+ if(!(s.tag>=2&&s.tag+vrfs.length-1<=3967)){err.push('First 802.1Q tag should be 2 or more, leaving room for one tag per tenant.');bad.push('tag')}
+ // VRF-lite routes subnets: the same subnet in both sites would clash
+ const nets=[];
+ if(A&&B&&A!==B)for(const v of vrfs){
+  const na=(A.networks||[]).filter(n=>n.vrf===v),nb=(B.networks||[]).filter(n=>n.vrf===v);
+  for(const x of na)for(const y of nb){
+   const cx=cidr(x.gateway),cy=cidr(y.gateway);
+   if(cx&&cy&&cx.base<cy.base+cy.size&&cy.base<cx.base+cx.size)err.push(`${v}: ${A.title} VLAN ${x.vlan} (${x.gateway}) overlaps ${B.title} VLAN ${y.vlan} (${y.gateway}). With VRF-lite each site needs its own subnets: change one in the fabric designer, save and run tenant.`);
+  }
+  nets.push({v,na,nb});
+ }
+ // links: one /31 per tenant per site
+ const pool=cidr(s.pool),links=[];
+ if(!pool){err.push('Link pool is not a valid CIDR.');bad.push('pool')}
+ else if(pool.size<4*vrfs.length){err.push(`Link pool holds ${pool.size} addresses; ${4*vrfs.length} are needed.`);bad.push('pool')}
+ else if(bA&&bB)sites.forEach((x,si)=>vrfs.forEach((v,vi)=>{
+  const net=pool.base+2*(si*vrfs.length+vi);
+  links.push({site:x.k,fabric:x.f,border:x.b.name,bport:x.port,cport:x.core,vrf:v,dot1q:s.tag+vi,bip:n2ip(net),cip:n2ip(net+1),net:n2ip(net)+'/31',basn:x.b.bgp_asn});
+ }));
+ if(pool){
+  const used=new Set((REG||[]).flatMap(f=>(f.switches||[]).flatMap(x=>[x.loopback0,x.loopback1,...(x.p2p||[])])).filter(Boolean).map(a=>String(a).split('/')[0]));
+  const clash=links.filter(l=>used.has(l.bip)||used.has(l.cip));
+  if(clash.length){err.push(`Link pool ${s.pool} overlaps fabric addresses; choose another pool.`);bad.push('pool')}
+ }
+ if(A&&!A.has_credentials)warn.push(`${A.title} has no switch login on automation1; the DCI copies it from site A.`);
+ return{err,warn,bad,A,B,bA,bB,vrfs,links,nets,sites};
+}
+
+// ---------- configs and files ----------
+function devices(m){
+ const s=S;if(!m.bA||!m.bB)return[];
+ const mk=(name,role,asn,ls)=>({name,role,asn,links:ls});
+ return[
+  mk(m.bA.name,'border',m.bA.bgp_asn,m.links.filter(l=>l.site==='a').map(l=>({port:l.bport,dot1q:l.dot1q,vrf:l.vrf,ip:l.bip,peer:s.core,peer_ip:l.cip,peer_asn:s.asn}))),
+  mk(m.bB.name,'border',m.bB.bgp_asn,m.links.filter(l=>l.site==='b').map(l=>({port:l.bport,dot1q:l.dot1q,vrf:l.vrf,ip:l.bip,peer:s.core,peer_ip:l.cip,peer_asn:s.asn}))),
+  mk(s.core,'core',s.asn,m.links.map(l=>({port:l.cport,dot1q:l.dot1q,vrf:l.vrf,ip:l.cip,peer:l.border,peer_ip:l.bip,peer_asn:l.basn})))
+ ];
+}
+// The same lines as templates/dci.j2
+function cfg(d,m){
+ const s=S,L=[],uniq=a=>[...new Set(a)];
+ if(d.role==='core'){L.push('feature bgp');m.vrfs.forEach(v=>L.push(`vrf context ${v}`))}
+ uniq(d.links.map(l=>l.port)).forEach(p=>L.push(`interface ${p}`,'  description DCI','  no switchport',`  mtu ${s.mtu}`,'  no shutdown'));
+ d.links.forEach(l=>L.push(`interface ${l.port}.${l.dot1q}`,`  description ${l.vrf} to ${l.peer}`,`  encapsulation dot1q ${l.dot1q}`,`  vrf member ${l.vrf}`,`  ip address ${l.ip}/31`,'  no shutdown'));
+ if(d.role==='border')L.push('route-map DCI-DIRECT permit 10');
+ L.push(`router bgp ${d.asn}`);
+ if(d.role==='core')L.push(`  router-id ${s.rid}`);
+ uniq(d.links.map(l=>l.vrf)).forEach(v=>{
+  L.push(`  vrf ${v}`);if(d.role==='core')L.push(`    router-id ${s.rid}`);
+  L.push('    address-family ipv4 unicast');if(d.role==='border')L.push('      redistribute direct route-map DCI-DIRECT');
+  d.links.filter(l=>l.vrf===v).forEach(l=>L.push(`    neighbor ${l.peer_ip}`,`      remote-as ${l.peer_asn}`,`      description ${l.peer} DCI`,'      address-family ipv4 unicast'));
+ });
+ return L.join('\n');
+}
+function files(m){
+ const s=S,g='dci_'+slug(s.name),dv=devices(m);
+ const host=(n,ip)=>[`            ${n}:`,`              ansible_host: ${ip}`];
+ const inv=['all:','  children:',`    ${g}:`,'      children:',`        ${g}_borders:`,'          hosts:',...host(m.bA.name,m.bA.mgmt),...host(m.bB.name,m.bB.mgmt),`        ${g}_core:`,'          hosts:',...host(s.core,s.mgmt)];
+ const gv=[`# DCI ${s.name} - generated by the DCI designer`,'dci:',`  name: ${s.name}`,`  mode: ${s.mode}`,`  mtu: ${s.mtu}`,`  core_asn: ${s.asn}`,`  sites: [${m.A.name}, ${m.B.name}]`,'  vrfs:',...m.vrfs.map(v=>`    - ${v}`)];
+ const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/dci.yaml`]:gv.join('\n')+'\n'};
+ dv.forEach(d=>fm[`host_vars/${d.name}.yaml`]=[`dci_role: ${d.role}`,`bgp_asn: ${d.asn}`,...(d.role==='core'?[`router_id: ${s.rid}`]:[]),'dci_links:',
+  ...d.links.flatMap(l=>[`  - port: ${l.port}`,`    dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    ip: ${l.ip}`,`    peer: ${l.peer}`,`    peer_ip: ${l.peer_ip}`,`    peer_asn: ${l.peer_asn}`])].join('\n')+'\n');
+ fm['design.json']=JSON.stringify(s,null,1)+'\n';
+ return fm;
+}
+
+// ---------- rendering ----------
+function fillSelects(){
+ const fs=REG||[],opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(t)}</option>`;
+ for(const k of['fa','fb'])$(k).innerHTML=opt('','(choose)',S[k])+fs.map(f=>opt(f.name,`${f.title}${borders(f).length?'':' (no border switch)'}`,S[k])).join('');
+ for(const[k,fk]of[['ba','fa'],['bb','fb']]){const bs=borders(fab(S[fk]));$(k).innerHTML=(bs.length?'':opt('','(none in this fabric)',S[k]))+bs.map(b=>opt(b.name,`${b.name} (${b.mgmt})`,S[k])).join('')}
+}
+function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>{if(e.tagName!=='SELECT')e.value=S[e.dataset.k]});fillSelects()}
+function draw(m){
+ const s=S,W=640,box=(x,y,w,t,sub,c)=>`<rect x="${x-w/2}" y="${y-22}" width="${w}" height="44" rx="6" fill="${c}"/><text x="${x}" y="${y-3}" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">${esc(t)}</text><text x="${x}" y="${y+13}" font-size="10" fill="#fff" text-anchor="middle" opacity=".9">${esc(sub)}</text>`;
+ const line=(x1,y1,x2,y2,a,b)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--soft)" stroke-width="1.6"/>`+(a?`<text x="${x1+(x2-x1)*.2}" y="${y1+(y2-y1)*.2-4}" font-size="10" fill="var(--soft)" text-anchor="middle">${esc(a)}</text>`:'')+(b?`<text x="${x1+(x2-x1)*.8}" y="${y1+(y2-y1)*.8-4}" font-size="10" fill="var(--soft)" text-anchor="middle">${esc(b)}</text>`:'');
+ const short=p=>String(p||'').replace(/^Ethernet/i,'e');
+ let h=line(150,130,320,240,short(s.pa),short(s.ca))+line(490,130,320,240,short(s.pb),short(s.cb));
+ h+=`<rect x="20" y="20" width="260" height="140" rx="10" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/><rect x="360" y="20" width="260" height="140" rx="10" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>`;
+ h+=`<text x="34" y="44" font-size="14" font-weight="800" fill="var(--ink)">${esc(m.A?m.A.title:'Site A')}</text><text x="374" y="44" font-size="14" font-weight="800" fill="var(--ink)">${esc(m.B?m.B.title:'Site B')}</text>`;
+ h+=`<text x="34" y="62" font-size="11" fill="var(--soft)">${m.bA?'AS '+esc(m.bA.bgp_asn):''}</text><text x="374" y="62" font-size="11" fill="var(--soft)">${m.bB?'AS '+esc(m.bB.bgp_asn):''}</text>`;
+ h+=box(150,120,170,m.bA?m.bA.name:'border switch',m.bA?m.bA.mgmt:'-','var(--purple)')+box(490,120,170,m.bB?m.bB.name:'border switch',m.bB?m.bB.mgmt:'-','var(--purple)');
+ h+=box(320,250,170,s.core,`AS ${s.asn}`,'var(--teal)');
+ $('topo').innerHTML=h;
+}
+function render(){
+ M=model();const m=M,s=S;
+ document.querySelectorAll('#f [data-k]').forEach(e=>e.classList.toggle('bad',m.bad.includes(e.dataset.k)));
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===s.mode));
+ $('modenote').textContent=MODES[s.mode]||'';
+ $('issues').innerHTML=[...m.err.map(t=>`<li class="err">${esc(t)}</li>`),...m.warn.map(t=>`<li class="warn">${esc(t)}</li>`)].join('')||'<li class="ok">No problems found.</li>';
+ draw(m);
+ $('plannote').textContent=m.vrfs.length?`Tenants connected: ${m.vrfs.join(', ')}. Each gets a subinterface and an eBGP session on each DCI link.`:'Choose two fabrics that share tenant VRF names.';
+ $('cabtab').innerHTML='<thead><tr><th>From</th><th>Port</th><th>To</th><th>Port</th></tr></thead><tbody>'+(m.bA&&m.bB?[[m.bA.name,s.pa,s.core,s.ca],[m.bB.name,s.pb,s.core,s.cb]].map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join(''):'<tr><td colspan="4">-</td></tr>')+'</tbody>';
+ $('linktab').innerHTML='<thead><tr><th>Tenant</th><th>Border switch</th><th>Subinterface</th><th>Border IP</th><th>DCI switch</th><th>Subinterface</th><th>DCI IP</th><th>eBGP</th></tr></thead><tbody>'+(m.links.map(l=>`<tr><td>${esc(l.vrf)}</td><td>${esc(l.border)}</td><td>${esc(l.bport)}.${l.dot1q}</td><td>${l.bip}/31</td><td>${esc(s.core)}</td><td>${esc(l.cport)}.${l.dot1q}</td><td>${l.cip}/31</td><td>AS ${esc(l.basn)} ↔ AS ${esc(s.asn)}</td></tr>`).join('')||'<tr><td colspan="8">-</td></tr>')+'</tbody>';
+ $('nettab').innerHTML='<thead><tr><th>Tenant</th><th>'+esc(m.A?m.A.title:'Site A')+'</th><th>'+esc(m.B?m.B.title:'Site B')+'</th></tr></thead><tbody>'+(m.nets.map(n=>`<tr><td>${esc(n.v)}</td><td>${n.na.map(x=>`VLAN ${esc(x.vlan)} ${esc(x.gateway||'(no gateway)')}`).join('<br>')||'-'}</td><td>${n.nb.map(x=>`VLAN ${esc(x.vlan)} ${esc(x.gateway||'(no gateway)')}`).join('<br>')||'-'}</td></tr>`).join('')||'<tr><td colspan="3">-</td></tr>')+'</tbody>';
+ const dv=devices(m),cur=$('sel').value;
+ $('sel').innerHTML=dv.map(d=>`<option${d.name===cur?' selected':''}>${esc(d.name)}</option>`).join('');
+ const d=dv.find(x=>x.name===$('sel').value)||dv[0];
+ $('cfg').textContent=d?cfg(d,m):'Choose two fabrics with border switches.';
+ const pl=(cidr((REG||[]).flatMap(f=>f.design?[f.design.mgmt]:[])[0]||'')||{len:24}).len;
+ $('boot').textContent=[`configure terminal`,`hostname ${s.core}`,`interface mgmt0`,`  vrf member management`,`  ip address ${s.mgmt||'<mgmt ip>'}/${pl}`,`  no shutdown`,`feature nxapi`,`end`,`copy running-config startup-config`].join('\n');
+ $('bootip').textContent=$('bootip2').textContent=s.mgmt||'<mgmt ip>';
+ $('dirname').textContent=slug(s.name);
+ updDeploy();
+}
+
+// ---------- events ----------
+$('f').addEventListener('input',e=>{
+ const t=e.target;if(!t.dataset.k)return;
+ S[t.dataset.k]=NUM.includes(t.dataset.k)?+t.value:t.value.trim();
+ if(t.dataset.k==='fa'||t.dataset.k==='fb'){
+  const site=t.dataset.k==='fa'?'a':'b',bs=borders(fab(S['f'+site]));
+  S['b'+site]=bs[0]?bs[0].name:'';S['p'+site]=bs[0]?nextPort(bs[0]):'';fill();
+ }else if(t.dataset.k==='ba'||t.dataset.k==='bb'){const site=t.dataset.k[1],sw=(fab(S['f'+site])?.switches||[]).find(x=>x.name===S['b'+site]);S['p'+site]=sw?nextPort(sw):'';fill()}
+ SAVED=false;render();
+});
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{if(b.disabled)return;S.mode=b.dataset.mode;SAVED=false;render()}));
+$('sel').addEventListener('change',render);
+
+// ---------- automation1 ----------
+const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
+async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
+function updDeploy(){
+ if(!API)return;const ok=M&&!M.err.length;
+ $('save').disabled=!ok||RUN;$('dry').disabled=$('run').disabled=!SAVED||RUN||!ok;$('commitbtn').disabled=RUN;
+ if(!SAVED)status('runmsg',ok?'Save first: the playbooks run from the saved files.':'Fix the errors in Checks first.');
+ else if(/^(Save first|Fix the errors)/.test($('runmsg').textContent))status('runmsg','');
+}
+async function load(){
+ try{
+  const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();REG=j.fabrics||[];DCIS=j.dcis||[];API=true;
+ }catch(e){REG=[];API=false}
+ $('apiui').hidden=!API;
+ $('apinote').textContent=API?'Save writes the DCI files on automation1, Commit puts them in Git, and the playbooks configure the switches.':'This page reads the fabrics from automation1. Open it at http://<automation1>:8000/dci.html.';
+ $('dcisel').innerHTML='<option value="">(new DCI)</option>'+DCIS.map(d=>`<option value="${esc(d.name)}">${esc(d.design.name||d.name)}</option>`).join('');
+ if(!S){
+  S=def();
+  const wb=REG.filter(f=>borders(f).length);
+  if(wb[0]){S.fa=wb[0].name;S.ba=borders(wb[0])[0].name;S.pa=nextPort(borders(wb[0])[0])}
+  if(wb[1]){S.fb=wb[1].name;S.bb=borders(wb[1])[0].name;S.pb=nextPort(borders(wb[1])[0])}
+  S.mgmt=freeMgmt();
+ }
+ fill();render();
+}
+$('dciopen').addEventListener('click',()=>{
+ const d=DCIS.find(x=>x.name===$('dcisel').value);
+ if(!d){S=null;load();status('openmsg','New DCI.','good');return}
+ S=Object.assign(def(),d.design);SAVED=true;fill();render();status('openmsg',`Opened DCI ${d.design.name}.`,'good');
+});
+$('save').addEventListener('click',async()=>{
+ if(!M||M.err.length)return;
+ const fm=files(M),name=slug(S.name);
+ status('savemsg','Saving...');$('savefiles').hidden=true;
+ try{
+  const r=await fetch(`/api/dci/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:fm,copy_from:M.A.name})});
+  if(!r.ok){status('savemsg',await errText(r),'bad');return}
+  const j=await r.json();SAVED=true;
+  status('savemsg',`Saved ${j.saved.length} files${j.created.length?', copied the switch login from '+M.A.title:''}${j.removed.length?', removed '+j.removed.length+' old switch file(s)':''}. Commit them in step 2.`,'good');
+  $('savefiles').textContent=Object.entries(fm).filter(([k])=>k!=='design.json').map(([k,v])=>`# dci/${name}/${k}\n${v}`).join('\n');$('savefiles').hidden=false;
+  if(!$('cmsg').value)$('cmsg').value=`DCI ${S.name}: ${S.mode} between ${M.A.title} and ${M.B.title}`;
+  const rr=await fetch('/api/registry',{cache:'no-store'});if(rr.ok)DCIS=(await rr.json()).dcis||[];
+ }catch(e){status('savemsg','Lost the connection to automation1: '+e.message,'bad')}
+ updDeploy();
+});
+$('commitbtn').addEventListener('click',async()=>{
+ const msg=$('cmsg').value.trim();if(!msg){status('commitmsg','Write a commit message first','bad');return}
+ status('commitmsg','Committing...');
+ try{
+  const r=await fetch(`/api/dci/${slug(S.name)}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push:$('cpush').checked})});
+  if(!r.ok){status('commitmsg',await errText(r),'bad');return}
+  const j=await r.json();
+  status('commitmsg',`Committed ${j.commit}`+($('cpush').checked?(j.pushed?' and pushed to GitHub':`, but the push failed: ${j.push_error||'unknown error'}`):''),j.pushed===false&&$('cpush').checked?'bad':'good');
+ }catch(e){status('commitmsg','Lost the connection to automation1: '+e.message,'bad')}
+});
+async function run(check){
+ if(RUN)return;const pb=$('pbk').value,out=$('out');
+ RUN=true;updDeploy();$('confirm').hidden=true;out.textContent='';status('runmsg',`${check?'Dry run':'Running'}: ${pb}...`);
+ try{
+  const r=await fetch(`/api/dci/${slug(S.name)}/run/${pb}?check=${check}`,{method:'POST'});
+  if(!r.ok){status('runmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('runmsg',code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`,code==='0'?'good':'bad');
+ }catch(e){status('runmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('dry').addEventListener('click',()=>run(true));
+$('run').addEventListener('click',()=>{
+ if($('pbk').value==='dci_validate'){run(false);return}
+ $('confirmtext').innerHTML=`Deploy the DCI config to <b>${esc(M.bA.name)}</b>, <b>${esc(M.bB.name)}</b> and <b>${esc(S.core)}</b>? This changes the switches. Run a dry run first if you haven't.`;
+ $('confirm').hidden=false;
+});
+$('confirmyes').addEventListener('click',()=>run(false));
+$('confirmno').addEventListener('click',()=>$('confirm').hidden=true);
+load();
+</script>
+</body>
+</html>

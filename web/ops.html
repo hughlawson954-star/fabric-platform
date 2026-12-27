@@ -31,6 +31,15 @@ select{min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radi
 .tile span{display:block;font-size:13px;color:var(--soft)}
 .tile b{display:block;font-size:28px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
 .tile.bad{border-color:var(--bad)}.tile.bad b{color:var(--bad)}
+.pings{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.ping{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.ping.bad{border-color:var(--bad)}
+.ping h4{margin:0 0 4px;font-size:14px}
+.ping .big{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.ping svg{width:100%;height:60px;display:block;margin-top:6px}
+.rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.rtabs button{min-height:36px;padding:4px 12px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.rtabs button[aria-pressed=true]{background:var(--teal);color:#fff}
 .grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin-top:14px}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
@@ -61,7 +70,7 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
 <header class="band">
  <div class="wrap">
   <h1>Fabric operations</h1>
-  <p class="muted" style="margin:.3em 0 0">Live state of the switches, links and sessions, read from each switch over NX-API. Nothing on this page changes a switch. <a href="/">Fabric designer</a> · <a href="/registry.html">Registry</a></p>
+  <p class="muted" style="margin:.3em 0 0">Live state of the switches, links and sessions, read from each switch over NX-API. Nothing on this page changes a switch. <a href="/">Fabric designer</a> · <a href="/registry.html">Registry</a> · <a href="/dci.html">DCI</a> · <a href="/edge.html">Edge</a></p>
   <div class="bar">
    <label><span class="sr">Fabric</span><select id="fabric" aria-label="Fabric"></select></label>
    <button type="button" class="btn" id="refresh">Refresh now</button>
@@ -79,7 +88,7 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
    <div class="panel">
     <h3 style="margin-top:0">Topology</h3>
     <svg id="topo" role="img" aria-label="Fabric topology with link and switch states"></svg>
-    <div class="legend"><span><i style="border-color:var(--ok)"></i>Up</span><span><i style="border-color:var(--amber)"></i>Up, OSPF not FULL</span><span><i style="border-color:var(--bad);border-top-style:dashed"></i>Down</span><span><i style="border-color:var(--soft);border-top-style:dotted"></i>Unknown</span><span>Click a switch for details</span></div>
+    <div class="legend"><span><i style="border-color:var(--ok)"></i>Up</span><span><i style="border-color:var(--amber)"></i><span id="degtext">Up, OSPF not FULL</span></span><span><i style="border-color:var(--bad);border-top-style:dashed"></i>Down</span><span><i style="border-color:var(--soft);border-top-style:dotted"></i>Unknown</span><span>Click a switch for details</span></div>
    </div>
    <div class="panel">
     <h3 style="margin-top:0">Problems</h3>
@@ -91,6 +100,13 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
 
 <section class="band" style="padding-top:0">
  <div class="wrap">
+  <div id="dcisec" hidden>
+   <h2>Response time across the DCI</h2>
+   <p class="muted" style="margin:0 0 10px">Each border switch pings the other's DCI address in every tenant (5 pings per read), so the path is border, DCI switch, border. Graph: average round trip per read, red marks are reads with loss.</p>
+   <div class="pings" id="pings" style="margin-bottom:22px"></div>
+   <h2>DCI links</h2>
+   <div class="scroll panel" style="margin-bottom:22px"><table id="dcitab"></table></div>
+  </div>
   <h2>Switches</h2>
   <div class="scroll panel"><table id="swtab"></table></div>
  </div>
@@ -108,7 +124,8 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const REFRESH=30;
-let DATA=null,SEL=null,PAUSED=false,next=REFRESH,busy=false;
+let DATA=null,SEL=null,PAUSED=false,next=REFRESH,busy=false,PENDING=false;
+const ROUTES={},RVRF={};   // routing tables read on demand per switch, and the tenant shown
 
 const short=n=>String(n).replace(/^[A-Z0-9]+-/,'');
 const pill=s=>`<span class="pill p-${esc(s)}">${esc({ok:'OK',degraded:'Degraded',down:'Down',unknown:'Unknown'}[s]||s)}</span>`;
@@ -117,25 +134,43 @@ const frac=(a,b)=>`<span class="${a>=b?'good':'poor'}">${a} / ${b}</span>`;
 async function fabrics(){
  try{
   const r=await fetch('/api/fabrics',{cache:'no-store'});const list=await r.json();
+  // DCIs, named after the fabrics they join: "DCA-DCB DCI"
+  let dcis=[];try{const d=await fetch('/api/registry',{cache:'no-store'});if(d.ok){const j=await d.json(),t=n=>((j.fabrics||[]).find(f=>f.name===n)||{}).title||String(n||'?').toUpperCase();
+   dcis=(j.dcis||[]).map(x=>({name:x.name,label:x.design&&x.design.fa?`${t(x.design.fa)}-${t(x.design.fb)} DCI`:`DCI ${x.name}`}))}}catch(e){}
   const want=new URLSearchParams(location.search).get('fabric');
-  $('fabric').innerHTML=list.map(f=>`<option${f===want?' selected':''}>${esc(f)}</option>`).join('');
-  if(list.length)load(true);else showErr('No fabrics found on automation1.');
+  $('fabric').innerHTML=`<optgroup label="Fabrics">${list.map(f=>`<option value="${esc(f)}"${f===want?' selected':''}>${esc(f)}</option>`).join('')}</optgroup>`
+   +(dcis.length?`<optgroup label="Data centre interconnects">${dcis.map(x=>`<option value="dci:${esc(x.name)}"${'dci:'+x.name===want?' selected':''}>${esc(x.label)}</option>`).join('')}</optgroup>`:'');
+  if(list.length||dcis.length)load(true);else showErr('No fabrics found on automation1.');
  }catch(e){showErr('Cannot reach the platform API: '+e.message)}
 }
 function showErr(t){$('error').textContent=t;$('error').hidden=!t}
 
 async function load(fresh){
- const f=$('fabric').value;if(!f||busy)return;
- busy=true;$('updated').textContent='Reading the switches...';
+ const f=$('fabric').value;if(!f)return;
+ if(busy){PENDING=true;return}          // a read is running: read again (the selected fabric) when it ends
+ busy=true;$('updated').textContent=`Reading the switches of ${f}...`;
  try{
-  const r=await fetch(`/api/fabrics/${encodeURIComponent(f)}/status${fresh?'?fresh=true':''}`,{cache:'no-store'});
+  const url=f.startsWith('dci:')?`/api/dci/${encodeURIComponent(f.slice(4))}/status`:`/api/fabrics/${encodeURIComponent(f)}/status`;
+  const r=await fetch(url+(fresh?'?fresh=true':''),{cache:'no-store'});
   if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
-  DATA=await r.json();showErr('');render();
- }catch(e){showErr('Could not read the fabric: '+e.message)}
- finally{busy=false;next=REFRESH;tick()}
+  const d=await r.json();
+  if(f===$('fabric').value){DATA=d;DATA._fabric=f;showErr('');render()}   // drop a reply for a fabric no longer selected
+ }catch(e){if(f===$('fabric').value){if(DATA&&DATA._fabric!==f)clearView();showErr(`Could not read fabric ${f}: `+e.message)}}
+ finally{busy=false;next=REFRESH;if(PENDING){PENDING=false;load(true)}else tick()}
+}
+// Empty the page while another fabric is read, so the old fabric's data is never shown under the new name
+function clearView(){
+ DATA=null;
+ for(const id of ['tiles','problems','swtab','dcitab','pings'])$(id).innerHTML='';
+ for(const k in ROUTES)delete ROUTES[k];
+ $('dcisec').hidden=true;
+ $('topo').innerHTML='';
 }
 
 function render(){
+ const dci=DATA.kind==='dci';
+ $('dcisec').hidden=!dci;$('degtext').textContent=dci?'Up, not every eBGP session Established':'Up, OSPF not FULL';
+ if(dci){renderDci();return}
  const d=DATA,s=d.summary;
  const tile=(label,[a,b])=>`<div class="tile${a<b?' bad':''}"><span>${label}</span><b>${a} / ${b}</b></div>`;
  $('tiles').innerHTML=tile('Switches reachable',s.switches)+tile('Switches healthy',[s.healthy,s.switches[1]])
@@ -154,6 +189,7 @@ function render(){
 }
 
 function drawTopo(){
+ if(DATA.kind==='dci'){drawDci();return}
  const svg=$('topo'),W=svg.clientWidth||700,H=330,d=DATA;
  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
  const sp=d.switches.filter(s=>s.role==='spine'),lf=d.switches.filter(s=>s.role!=='spine');
@@ -173,6 +209,7 @@ function drawTopo(){
 
 function detail(name){
  const sw=DATA&&DATA.switches.find(s=>s.name===name);if(!sw){$('detailsec').hidden=true;return}
+ if(DATA.kind==='dci'){detailDci(sw);return}
  $('detailsec').hidden=false;$('dtitle').textContent=`${sw.name} (${sw.role}, ${sw.mgmt})`;
  if(!sw.reachable){$('detail').innerHTML=`<p class="poor">${esc((sw.problems||[]).join(' '))}</p>`;return}
  const tbl=(head,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="muted">None</p>';
@@ -187,6 +224,101 @@ function detail(name){
   +`</div><h3>Interfaces</h3>${tbl(['Interface','State','Reason'],ifs.map(([n,i])=>`<tr><td>${esc(n)}</td><td>${st(i.state)}</td><td>${esc(i.reason==='none'?'':i.reason)}${fp.includes(n)?' <span class="muted">(fabric link)</span>':''}</td></tr>`))}`;
 }
 
+// ---------- DCI view: border switches, the DCI switch and the eBGP session in every tenant ----------
+const stc=v=>{const t=String(v??'').toLowerCase();return `<span class="${['up','established'].includes(t)?'good':'poor'}">${esc(v??'-')}</span>`};
+function renderDci(){
+ const d=DATA,s=d.summary;
+ const tile=(label,[a,b])=>`<div class="tile${a<b?' bad':''}"><span>${label}</span><b>${a} / ${b}</b></div>`;
+ $('tiles').innerHTML=tile('Switches reachable',s.switches)+tile('Switches healthy',[s.healthy,s.switches[1]])
+  +tile('DCI links up',s.links)+tile('Tenant subinterfaces up',s.subifs)+tile('eBGP sessions Established',s.sessions)
+  +`<div class="tile"><span>Prefixes received</span><b>${s.prefixes}</b></div>`
+  +`<div class="tile${s.rtt==null?' bad':''}"><span>Border to border, worst average</span><b>${s.rtt==null?'-':s.rtt.toFixed(1)+' ms'}</b></div>`;
+ renderPings();
+ drawDci();
+ const probs=d.switches.flatMap(sw=>(sw.problems||[]).map(p=>`<li><b>${esc(sw.name)}</b>: ${esc(p)}</li>`));
+ const notes=d.switches.filter(sw=>sw.stale).map(sw=>`<li class="note"><b>${esc(sw.name)}</b> did not answer the last read (${esc(sw.stale.error)}). Showing its data from ${sw.stale.age} s ago.</li>`);
+ $('problems').innerHTML=probs.join('')+notes.join('')||`<li class="okmsg">No problems: every DCI link and eBGP session is up (${esc(d.mode||'')} between ${esc(d.sites.join(' and '))}).</li>`;
+ $('dcitab').innerHTML='<thead><tr><th>Link</th><th>Tenant</th><th>Border side</th><th>DCI side</th><th>eBGP at border</th><th>eBGP at DCI</th><th>Prefixes in (border / DCI)</th><th>Up for</th></tr></thead><tbody>'
+  +d.links.flatMap(l=>l.tenants.map((t,i)=>`<tr>${i===0?`<td rowspan="${l.tenants.length}"><b>${esc(l.a)}</b> ${esc(l.a_port)}<br>to <b>${esc(l.b)}</b> ${esc(l.b_port)}<br>${pill(l.state==='up'?'ok':l.state==='degraded'?'degraded':l.state)}</td>`:''}`
+   +`<td>${esc(t.vrf)}</td><td>${esc(t.a_sub)} ${esc(t.a_ip)}/31 ${stc(t.a_if)}</td><td>${esc(t.b_sub)} ${esc(t.b_ip)}/31 ${stc(t.b_if)}</td>`
+   +`<td>${stc(t.a_bgp.state)}</td><td>${stc(t.b_bgp.state)}</td><td>${esc(t.a_bgp.prefixes??'-')} / ${esc(t.b_bgp.prefixes??'-')}</td><td>${esc(t.a_bgp.uptime||'-')}</td></tr>`)).join('')+'</tbody>';
+ $('swtab').innerHTML='<thead><tr><th>Switch</th><th>Role</th><th>Mgmt</th><th>BGP AS</th><th>Status</th><th>NX-OS</th><th>Uptime</th><th>CPU</th><th>Memory</th><th>eBGP sessions</th></tr></thead><tbody>'
+  +d.switches.map(sw=>{const ss=sw.sessions||[],up=ss.filter(x=>String(x.state).toLowerCase()==='established').length;
+   return `<tr class="pick${sw.name===SEL?' sel':''}" data-sw="${esc(sw.name)}" tabindex="0" aria-label="Show details for ${esc(sw.name)}"><td><b>${esc(sw.name)}</b></td><td>${sw.role==='core'?'DCI switch':'border'}</td><td>${esc(sw.mgmt)}</td><td>${esc(sw.asn??'-')}</td><td>${pill(sw.status)}${sw.stale?` <span class="muted">stale ${sw.stale.age} s</span>`:''}</td>`
+   +(sw.reachable?`<td>${esc(sw.version||'-')}</td><td>${esc(sw.uptime||'-')}</td><td>${sw.cpu_pct??'-'}%</td><td>${sw.mem_pct??'-'}%</td><td>${frac(up,ss.length)}</td>`:'<td colspan="5" class="poor">Not reachable</td>')+'</tr>'}).join('')+'</tbody>';
+ if(SEL)detail(SEL);
+}
+function drawDci(){
+ const svg=$('topo'),W=svg.clientWidth||700,H=330,d=DATA;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const col={up:'var(--ok)',degraded:'var(--amber)',down:'var(--bad)',unknown:'var(--soft)'},dash={up:'',degraded:'',down:'7 5',unknown:'2 5'};
+ const fill={ok:'var(--teal)',degraded:'var(--amber)',down:'var(--bad)'};
+ const borders=d.switches.filter(s=>s.role==='border'),core=d.switches.find(s=>s.role==='core');
+ const pos={};borders.forEach((s,i)=>pos[s.name]={x:W*(i+.5)/borders.length,y:90});if(core)pos[core.name]={x:W/2,y:255};
+ const bw=Math.min(170,W/Math.max(borders.length,1)-30);let h='';
+ borders.forEach((s,i)=>{const p=pos[s.name];h+=`<g data-sw="${esc(s.name)}" style="cursor:pointer"><title>${esc(s.name)}: details and routing tables</title><rect x="${p.x-bw/2-14}" y="20" width="${bw+28}" height="110" rx="10" fill="transparent" stroke="var(--line)" stroke-dasharray="4 4"/><text x="${p.x}" y="40" font-size="13" font-weight="800" fill="var(--ink)" text-anchor="middle">${esc((d.sites[i]||'').toUpperCase())}</text></g>`});
+ for(const l of d.links){const a=pos[l.a],b=pos[l.b];if(!a||!b)continue;
+  const est=l.tenants.reduce((n,t)=>n+['a_bgp','b_bgp'].filter(k=>String(t[k].state).toLowerCase()==='established').length,0)/2;
+  h+=`<line x1="${a.x}" y1="${a.y+22}" x2="${b.x}" y2="${b.y-22}" stroke="${col[l.state]}" stroke-width="${l.state==='up'?3:4}" stroke-dasharray="${dash[l.state]}"><title>${esc(l.a)} ${esc(l.a_port)} to ${esc(l.b)} ${esc(l.b_port)}: ${esc(l.state)}${l.reason?' ('+esc(l.reason)+')':''}</title></line>`;
+  const mx=(a.x+b.x)/2,my=(a.y+22+b.y-22)/2;
+  h+=`<text x="${mx+(a.x<b.x?-10:10)}" y="${my}" font-size="11" fill="var(--soft)" text-anchor="${a.x<b.x?'end':'start'}">${Math.floor(est)}/${l.tenants.length} tenant${l.tenants.length===1?'':'s'} up</text>`;
+  h+=`<text x="${a.x}" y="${a.y+38}" font-size="10" fill="var(--soft)" text-anchor="middle">${esc(l.a_port.replace(/^Ethernet/i,'e'))}</text><text x="${b.x+(a.x<b.x?-28:28)}" y="${b.y-26}" font-size="10" fill="var(--soft)" text-anchor="middle">${esc(l.b_port.replace(/^Ethernet/i,'e'))}</text>`}
+ for(const s of d.switches){const p=pos[s.name];if(!p)continue;
+  h+=`<g class="node" tabindex="0" role="button" data-sw="${esc(s.name)}" aria-label="${esc(s.name)}: ${esc(s.status)}"><rect x="${p.x-bw/2}" y="${p.y-22}" width="${bw}" height="44" rx="7" fill="${fill[s.status]||'var(--soft)'}"${s.name===SEL?' stroke="var(--ink)" stroke-width="3"':''}/><text x="${p.x}" y="${p.y-3}" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">${esc(s.name)}</text><text x="${p.x}" y="${p.y+13}" font-size="10" fill="#fff" text-anchor="middle" opacity=".9">AS ${esc(s.asn??'-')}</text></g>`}
+ svg.innerHTML=h;
+}
+function detailDci(sw){
+ $('detailsec').hidden=false;$('dtitle').textContent=`${sw.name} (${sw.role==='core'?'DCI switch':'border switch'}, ${sw.mgmt})`;
+ if(!sw.reachable){$('detail').innerHTML=`<p class="poor">${esc((sw.problems||[]).join(' '))}</p>`;return}
+ const tbl=(head,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="muted">None</p>';
+ $('detail').innerHTML=`<p class="muted" style="margin-top:0">NX-OS ${esc(sw.version||'-')}, up ${esc(sw.uptime||'-')}, CPU ${sw.cpu_pct??'-'}%, memory ${sw.mem_pct??'-'}%. Read ${Math.round(DATA.age)} s ago.</p>`
+  +`<div class="detailgrid"><div><h3>eBGP sessions</h3>${tbl(['Tenant','Peer','State','Prefixes','Up for'],(sw.sessions||[]).map(x=>`<tr><td>${esc(x.vrf)}</td><td>${esc(x.peer)} ${esc(x.peer_ip)}</td><td>${stc(x.state)}</td><td>${esc(x.prefixes??'-')}</td><td>${esc(x.uptime||'-')}</td></tr>`))}</div>`
+  +`<div><h3>DCI interfaces</h3>${tbl(['Interface','State','Reason'],Object.entries(sw.interfaces||{}).map(([n,i])=>`<tr><td>${esc(n)}</td><td>${stc(i.state)}</td><td>${esc(i.reason==='none'?'':i.reason)}</td></tr>`))}</div></div>`
+  +`<div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px"><h3 style="margin:0">Routing tables</h3><button type="button" class="btn" data-routes="${esc(sw.name)}">Read again</button><span class="muted" id="rmsg"></span></div><div id="rtables"></div>`;
+ if(!ROUTES[sw.name])loadRoutes(sw.name);else showRoutes(sw.name);
+}
+async function loadRoutes(name){
+ const dn=$('fabric').value.slice(4);
+ ROUTES[name]={loading:true};if($('rmsg'))$('rmsg').textContent='Reading...';
+ try{
+  const r=await fetch(`/api/dci/${encodeURIComponent(dn)}/routes/${encodeURIComponent(name)}`,{cache:'no-store'});
+  if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
+  ROUTES[name]=await r.json();
+ }catch(e){ROUTES[name]={error:e.message}}
+ if(SEL===name)showRoutes(name);
+}
+// NX-OS JSON gives ages as ISO 8601 durations (P1DT2H3M4S): show them as 1d 2h 3m
+const dur=v=>{const m=/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(v||''));if(!m)return v||'-';const[,d,h,mi,se]=m.map(x=>+x||0);return [d&&d+'d',h&&h+'h',mi&&mi+'m',!d&&!h&&se&&se+'s'].filter(Boolean).join(' ')||'0s'};
+function showRoutes(name){
+ const R=ROUTES[name],box=$('rtables'),msg=$('rmsg');if(!box)return;
+ if(!R||R.loading){msg.textContent='Reading...';box.innerHTML='';return}
+ if(R.error){msg.textContent='';box.innerHTML=`<p class="poor">${esc(R.error)}</p>`;return}
+ msg.textContent=`Read ${new Date(R.read_at*1000).toLocaleTimeString()}`;
+ const v=RVRF[name]&&R.vrfs.some(x=>x.vrf===RVRF[name])?RVRF[name]:(R.vrfs[0]||{}).vrf;
+ const cur=R.vrfs.find(x=>x.vrf===v);
+ const kind=p=>{const pr=String(p.proto||'');if(pr.startsWith('bgp'))return p.type==='external'?'eBGP (DCI)':p.encap?'iBGP (EVPN)':'iBGP';if(pr==='direct'||pr==='local')return pr;if(pr.startsWith('hmm'))return 'host (local)';if(pr.startsWith('am'))return 'host (ARP)';return pr};
+ const rows=(cur?cur.routes:[]).flatMap(r=>r.paths.length?r.paths.map((p,i)=>`<tr>${i===0?`<td rowspan="${r.paths.length}"><b>${esc(r.prefix)}</b></td>`:''}<td>${esc(p.via||'-')}${p.vrf&&p.vrf!==v?` <span class="muted">(vrf ${esc(p.vrf)})</span>`:''}</td><td>${esc(p.ifname||(p.encap?'VXLAN '+(p.segid||''):'-'))}</td><td>${esc(kind(p))}</td><td>${esc(p.pref??'-')}/${esc(p.metric??'-')}</td><td>${esc(dur(p.uptime))}</td></tr>`):[`<tr><td><b>${esc(r.prefix)}</b></td><td colspan="5">-</td></tr>`]);
+ box.innerHTML=`<div class="rtabs" role="group" aria-label="Tenant">${R.vrfs.map(x=>`<button type="button" data-rvrf="${esc(x.vrf)}" data-rsw="${esc(name)}" aria-pressed="${x.vrf===v}">${esc(x.vrf)} (${x.routes.length})</button>`).join('')}</div>`
+  +(rows.length?`<div class="scroll"><table><thead><tr><th>Prefix</th><th>Next hop</th><th>Interface</th><th>Learned by</th><th>Pref/metric</th><th>Age</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="muted">No routes in this tenant.</p>');
+}
+document.addEventListener('click',e=>{
+ const r=e.target.closest('[data-routes]');if(r){loadRoutes(r.dataset.routes);showRoutes(r.dataset.routes);return}
+ const t=e.target.closest('[data-rvrf]');if(t){RVRF[t.dataset.rsw]=t.dataset.rvrf;showRoutes(t.dataset.rsw)}
+});
+function renderPings(){
+ const ps=DATA.pings||[];
+ $('pings').innerHTML=ps.map(p=>{
+  const bad=p.error||p.loss;
+  const h=p.history||[],W=300,H=60,vals=h.map(x=>x.avg).filter(v=>v!=null),mx=Math.max(1,...vals)*1.15;
+  const X=i=>h.length<2?W/2:4+i*(W-8)/(h.length-1),Y=v=>H-4-(v/mx)*(H-12);
+  let path='',pen=false;h.forEach((x,i)=>{if(x.avg==null){pen=false;return}path+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(x.avg).toFixed(1)+' ';pen=true});
+  const marks=h.map((x,i)=>x.loss?`<line x1="${X(i)}" y1="4" x2="${X(i)}" y2="${H-4}" stroke="var(--bad)" stroke-width="2" opacity=".7"><title>${x.loss}% loss</title></line>`:'').join('');
+  return `<div class="ping${bad?' bad':''}"><h4>${esc(p.src)} → ${esc(p.dst)} <span class="muted">${esc(p.vrf)}, ${esc(p.src_ip)} → ${esc(p.dst_ip)}</span></h4>`
+   +(p.error?`<div class="poor">${esc(p.error)}</div>`:`<div><span class="big">${p.avg==null?'-':p.avg.toFixed(1)+' ms'}</span> <span class="muted">min ${p.min==null?'-':p.min.toFixed(1)} / max ${p.max==null?'-':p.max.toFixed(1)} ms, ${p.recv??'-'} of ${p.sent??'-'} replies${p.loss?`, <span class="poor">${p.loss}% loss</span>`:''}</span></div>`)
+   +`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Round trip history"><line x1="0" y1="${H-4}" x2="${W}" y2="${H-4}" stroke="var(--line)"/>${marks}<path d="${path}" fill="none" stroke="var(--teal)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`
+   +`<div class="muted" style="font-size:12px">${h.length} read${h.length===1?'':'s'}${vals.length?`, average ${(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1)} ms, highest ${Math.max(...vals).toFixed(1)} ms`:''}</div></div>`;
+ }).join('')||'<p class="muted">No border-to-border pairs in this DCI.</p>';
+}
+
 function pick(name){SEL=SEL===name?null:name;render();if(SEL)$('detailsec').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});else $('detailsec').hidden=true}
 for(const id of ['topo','swtab']){
  $(id).addEventListener('click',e=>{const t=e.target.closest('[data-sw]');if(t)pick(t.dataset.sw)});
@@ -194,14 +326,15 @@ for(const id of ['topo','swtab']){
 }
 $('refresh').addEventListener('click',()=>load(true));
 $('pause').addEventListener('click',()=>{PAUSED=!PAUSED;$('pause').setAttribute('aria-pressed',PAUSED);$('pause').textContent=PAUSED?'Paused':'Pause';tick()});
-$('fabric').addEventListener('change',()=>{SEL=null;$('detailsec').hidden=true;history.replaceState(null,'','?fabric='+encodeURIComponent($('fabric').value));load(true)});
+$('fabric').addEventListener('change',()=>{SEL=null;$('detailsec').hidden=true;history.replaceState(null,'','?fabric='+encodeURIComponent($('fabric').value));clearView();showErr('');load(true)});
 new ResizeObserver(()=>DATA&&drawTopo()).observe($('topo'));
 
 function tick(){
- if(!DATA||busy)return;
+ if(busy)return;
+ if(!DATA){$('updated').textContent=PAUSED?'Paused':`Next read in ${next} s`;return}
  $('updated').textContent=`Read ${new Date(DATA.polled_at*1000).toLocaleTimeString()}`+(PAUSED?' (paused)':`, next read in ${next} s`);
 }
-setInterval(()=>{if(PAUSED||busy||!DATA)return;next--;if(next<=0)load(false);else tick()},1000);
+setInterval(()=>{if(PAUSED||busy||!$('fabric').value)return;next--;if(next<=0)load(false);else tick()},1000);
 fabrics();
 }
 </script>

@@ -1,0 +1,20 @@
+# Usage: ansible-playbook -i dci/<name>/inventory.yaml playbooks/dci.yaml
+# Configures the data centre interconnect: the border switch of each fabric and the DCI switch.
+- name: Build the DCI between two fabrics
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: DCI config ({{ dci.mode }})
+      cisco.nxos.nxos_config:
+        src: ../templates/dci.j2
+      register: cfg
+
+    - name: Lines sent (dry run = lines that WOULD be sent)
+      ansible.builtin.debug:
+        msg: "{{ cfg.updates | default([]) if cfg.updates | default([]) else 'none - already matches' }}"
+
+    - name: Save config if anything changed
+      cisco.nxos.nxos_config:
+        save_when: always
+      when: cfg.changed

@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge designer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1);--purple:#5b4a86}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.alt{background:var(--card)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
+h3{font-size:18px;margin:18px 0 8px}
+a{color:var(--teal);font-weight:600}
+header p,.lead{color:var(--soft);max-width:72ch;margin:.4em 0 12px}
+.links{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap}
+.links a{text-decoration:none}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.alt input,.alt select{background:var(--bg)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:600}
+label span{display:block;margin-bottom:3px}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend{font-weight:800;font-size:18px;margin-bottom:8px;padding:0}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:700px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{min-height:44px;border:0;background:var(--card);cursor:pointer;padding:6px 8px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--teal);color:#fff;font-weight:600}
+.seg button:disabled{color:var(--soft);cursor:not-allowed}
+.btn{min-height:44px;padding:8px 14px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.note{font-size:13px;color:var(--soft);margin:4px 0 0}
+#issues{list-style:none;margin:0 0 14px;padding:0}
+#issues li{padding:8px 10px;border-radius:6px;margin-bottom:6px;font-size:14px}
+#issues .err{background:var(--claret);color:#fff}
+#issues .warn{border:1px solid var(--amber);color:var(--amber)}
+#issues .ok{border:1px solid var(--teal);color:var(--teal)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;font-variant-numeric:tabular-nums}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;line-height:1.45;max-height:520px;overflow:auto;margin:0}
+.alt pre{background:var(--bg)}
+.status{font-size:14px;font-weight:600}.status.good{color:var(--teal)}.status.bad{color:var(--claret)}
+#topo{width:100%;height:auto;display:block}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+[hidden]{display:none!important}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400;font-size:15px}
+.chk input{width:auto;min-height:0}
+.matrix td,.matrix th{text-align:center}.matrix td:first-child,.matrix th:first-child{text-align:left}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Edge designer</h1>
+  <p>Connect a fabric's tenants to a firewall (ASAv) on its border switch. The firewall routes and filters between tenants and to the untrusted zone (the internet through the GNS3 NAT node). Build the fabric in the fabric designer first, with one border switch.</p>
+  <nav class="links"><a href="/">Fabric designer</a><a href="/registry.html">Registry</a><a href="/ops.html">Operations</a><a href="/dci.html">DCI</a><a href="#policy">Policy</a><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">Firewall setup</a><a href="#deploy">Save and deploy</a></nav>
+ </div>
+</header>
+
+<section class="band alt">
+ <div class="wrap">
+  <div class="row">
+   <label style="flex:1 1 220px"><span>Open a saved edge</span><select id="edgesel"><option value="">(new edge)</option></select></label>
+   <button type="button" class="btn" id="edgeopen">Open</button>
+  </div>
+  <p class="status" id="openmsg" role="status"></p>
+ </div>
+</section>
+
+<section class="band" id="design">
+ <div class="wrap cols">
+  <form id="f" autocomplete="off" onsubmit="return false">
+   <fieldset>
+    <legend>Edge</legend>
+    <div class="grid2">
+     <label><span>Name</span><input id="name" data-k="name"></label>
+     <label><span>Fabric</span><select id="fabric" data-k="fabric"></select></label>
+     <label><span>Border switch</span><select id="border" data-k="border"></select></label>
+     <label><span>Border port to the firewall</span><input id="bport" data-k="bport"></label>
+    </div>
+   </fieldset>
+   <fieldset>
+    <legend>Firewall (ASAv)</legend>
+    <div class="grid2">
+     <label><span>Name</span><input id="fw" data-k="fw"></label>
+     <label><span>Management IP</span><input id="mgmt" data-k="mgmt"></label>
+     <label><span>BGP AS</span><input id="fw_asn" data-k="fw_asn" type="number"></label>
+     <label><span>Inside port (to the fabric)</span><input id="inside" data-k="inside"></label>
+     <label><span>Outside port (untrusted)</span><input id="outside" data-k="outside"></label>
+     <label><span>Outside address</span><select id="omode" data-k="omode"><option value="dhcp">DHCP from GNS3 NAT</option><option value="static">Static</option></select></label>
+     <label class="ostatic"><span>Outside IP/prefix</span><input id="oip" data-k="oip" placeholder="203.0.113.2/24"></label>
+     <label class="ostatic"><span>Outside gateway</span><input id="ogw" data-k="ogw"></label>
+    </div>
+   </fieldset>
+   <fieldset>
+    <legend>Links</legend>
+    <div class="grid3">
+     <label><span>Link pool (/30 per tenant)</span><input id="pool" data-k="pool"></label>
+     <label><span>First 802.1Q tag</span><input id="tag" data-k="tag" type="number"></label>
+     <label><span>MTU</span><input id="mtu" data-k="mtu" type="number"></label>
+     <label><span>Internet test address</span><input id="test_ip" data-k="test_ip"></label>
+    </div>
+   </fieldset>
+  </form>
+  <div>
+   <h2>Checks</h2>
+   <ul id="issues"></ul>
+   <svg id="topo" viewBox="0 0 640 260" role="img" aria-label="Edge topology"></svg>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="policy">
+ <div class="wrap">
+  <h2>Policy</h2>
+  <p class="lead">Each tenant's traffic leaves the fabric through the firewall. Choose which tenants may reach the internet (with PAT on the outside address), and which pairs of tenants may reach each other. Anything not allowed here is dropped by the firewall.</p>
+  <div class="scroll"><table id="poltab"></table></div>
+  <h3>Between tenants</h3>
+  <div class="scroll"><table id="mattab" class="matrix"></table></div>
+ </div>
+</section>
+
+<section class="band" id="plan">
+ <div class="wrap">
+  <h2>Plan</h2>
+  <h3>Cabling</h3>
+  <div class="scroll"><table id="cabtab"></table></div>
+  <h3>Tenant links</h3>
+  <div class="scroll"><table id="linktab"></table></div>
+ </div>
+</section>
+
+<section class="band alt" id="config">
+ <div class="wrap">
+  <h2>Config preview</h2>
+  <p class="lead">What the edge playbook sends. The fabric config on the border switch (underlay, overlay, tenants) is not touched.</p>
+  <label style="max-width:320px"><span>Device</span><select id="sel"></select></label>
+  <pre id="cfg" style="margin-top:10px"></pre>
+ </div>
+</section>
+
+<section class="band" id="bootstrap">
+ <div class="wrap">
+  <h2>Firewall setup</h2>
+  <p class="lead">The ASAv is set up once on its console so Ansible can log in. Use the same user and password as the fabric switches: the playbooks use that login, and the user lands straight in enable mode (auto-enable), so Ansible needs no separate enable password. When it boots, answer the first-boot questions with <b>no</b> (or press Ctrl+Z), then paste this, with your own password in place of <code>&lt;password&gt;</code>.</p>
+  <pre id="boot"></pre>
+  <p class="note">Then check from automation1: <code>ping <span id="bootip"></span></code>, and <code>ssh &lt;user&gt;@<span id="bootip2"></span></code>, which should land at the <code>#</code> prompt.</p>
+ </div>
+</section>
+
+<section class="band alt" id="deploy">
+ <div class="wrap">
+  <h2>Save and deploy</h2>
+  <p class="lead" id="apinote"></p>
+  <div id="apiui" hidden>
+   <h3>1 Save</h3>
+   <p class="note">Writes edge/<span id="dirname"></span>/ on automation1. A new edge copies the switch login (connection.yaml and vault.yaml) from its fabric.</p>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn fill" id="save">Save</button><span class="status" id="savemsg" role="status"></span></div>
+   <pre id="savefiles" hidden style="margin-top:10px"></pre>
+   <h3>2 Commit to Git</h3>
+   <div class="row">
+    <label style="flex:1 1 320px"><span>Commit message</span><input id="cmsg"></label>
+    <label style="display:flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="cpush" style="width:auto;min-height:0"> Push to GitHub</label>
+    <button type="button" class="btn" id="commitbtn">Commit</button>
+   </div>
+   <p class="status" id="commitmsg" role="status"></p>
+   <h3>3 Run a playbook</h3>
+   <div class="row">
+    <label style="flex:0 1 280px"><span>Playbook</span><select id="pbk"><option value="edge">edge: configure border and firewall</option><option value="edge_validate">edge_validate: check the edge</option></select></label>
+    <button type="button" class="btn" id="dry">Dry run</button>
+    <button type="button" class="btn fill" id="run">Deploy</button>
+   </div>
+   <div class="panel" id="confirm" hidden>
+    <p id="confirmtext" style="margin-top:0"></p>
+    <div class="row"><button type="button" class="btn fill" id="confirmyes">Deploy</button><button type="button" class="btn" id="confirmno">Cancel</button></div>
+   </div>
+   <p class="status" id="runmsg" role="status"></p>
+   <pre id="out" style="min-height:120px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ip2n=s=>s.split('.').reduce((a,b)=>a*256+ +b,0);
+const n2ip=n=>[3,2,1,0].map(k=>Math.floor(n/256**k)%256).join('.');
+const isIp=s=>/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(String(s).trim())&&String(s).trim().split('.').every(x=>+x<256);
+function cidr(s){const m=/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/.exec(String(s||'').trim());if(!m||!isIp(m[1])||+m[2]>32)return null;const size=2**(32-+m[2]);return{base:Math.floor(ip2n(m[1])/size)*size,size,len:+m[2],ip:m[1]}}
+const mask=len=>n2ip(len?(2**32-2**(32-len)):0);
+const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'edge';
+const nameif=v=>String(v).toLowerCase().replace(/[^a-z0-9_-]+/g,'-').slice(0,48);
+const portN=p=>{const m=/^Ethernet1\/(\d+)$/i.exec(String(p||'').trim());return m?+m[1]:null};
+const asaPort=p=>/^(GigabitEthernet|TenGigabitEthernet)\d+\/\d+$/.test(String(p||'').trim());
+const NUM=['fw_asn','tag','mtu'];
+let REG=null,DCIS=[],EDGES=[],S,M,API=false,SAVED=false,RUN=false;
+
+const def=()=>({name:'EDGE1',fabric:'',border:'',bport:'',fw:'FW-01',mgmt:'',fw_asn:65600,inside:'GigabitEthernet0/0',outside:'GigabitEthernet0/1',omode:'dhcp',oip:'',ogw:'',pool:'172.20.0.0/24',tag:201,mtu:1500,test_ip:'8.8.8.8',internet:{},allow:[]});
+const fab=n=>(REG||[]).find(f=>f.name===n);
+const borders=f=>(f&&f.switches||[]).filter(x=>x.border);
+// Ports a DCI already uses on a border switch
+const dciPorts=b=>DCIS.flatMap(x=>{const g=x.design||{};return [g.ba===b?g.pa:null,g.bb===b?g.pb:null]}).filter(Boolean);
+function nextPort(sw){const used=[...(sw&&sw.ports||[]),...dciPorts(sw&&sw.name)].map(portN).filter(Boolean);let n=1;while(used.includes(n))n++;return 'Ethernet1/'+n}
+const pairKey=(a,b)=>[a,b].sort().join('|');
+function freeMgmt(){
+ const used=new Set([...(REG||[]).flatMap(f=>(f.switches||[]).map(x=>x.mgmt)),...DCIS.map(x=>(x.design||{}).mgmt),...EDGES.filter(x=>x.name!==slug(S&&S.name||'')).map(x=>(x.design||{}).mgmt)]);
+ const any=(REG||[]).flatMap(f=>f.switches||[])[0],base=any?any.mgmt.split('.').slice(0,3).join('.'):'10.50.99';
+ for(let h=91;h<250;h++){if(h>=100&&h<=150)continue;const ip=`${base}.${h}`;if(!used.has(ip))return ip}
+ return '';
+}
+
+// ---------- the model ----------
+function model(){
+ const s=S,err=[],warn=[],bad=[];
+ if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(s.name)){err.push('Name: letters, digits, - and _ (for example EDGE1).');bad.push('name')}
+ const F=fab(s.fabric);if(!F){err.push('Choose a fabric.');bad.push('fabric')}
+ const B=F&&(F.switches||[]).find(x=>x.name===s.border);
+ if(F&&!B){err.push(borders(F).length?`Choose ${F.title}'s border switch.`:`${F.title} has no border switch. In the fabric designer set Border switches to 1, save, and run day0 to tenant for it.`);bad.push('border')}
+ if(B){
+  if(!portN(s.bport)){err.push('Border port should look like Ethernet1/2.');bad.push('bport')}
+  else if((B.ports||[]).map(portN).includes(portN(s.bport))){err.push(`${B.name} ${s.bport} is a fabric uplink; use a free port.`);bad.push('bport')}
+  else if(dciPorts(B.name).map(portN).includes(portN(s.bport))){err.push(`${B.name} ${s.bport} is used by a DCI; use another port.`);bad.push('bport')}
+  if(!B.bgp_asn)err.push(`${B.name} has no BGP AS in its fabric files.`);
+  else if(+B.bgp_asn===+s.fw_asn){err.push(`The firewall AS must differ from the fabric's (${B.bgp_asn}).`);bad.push('fw_asn')}
+ }
+ if(!/^[A-Za-z0-9_-]{1,40}$/.test(s.fw)){err.push('Firewall name: letters, digits, - and _.');bad.push('fw')}
+ if(!isIp(s.mgmt)){err.push('Firewall management IP is not a valid address.');bad.push('mgmt')}
+ else{
+  const who=[...(REG||[]).flatMap(f=>(f.switches||[]).filter(x=>x.mgmt===s.mgmt).map(x=>x.name)),...DCIS.filter(x=>(x.design||{}).mgmt===s.mgmt).map(x=>'DCI '+x.name),...EDGES.filter(x=>x.name!==slug(s.name)&&(x.design||{}).mgmt===s.mgmt).map(x=>'edge '+x.name)];
+  if(who.length){err.push(`Management IP ${s.mgmt} is already used by ${who.join(', ')}.`);bad.push('mgmt')}
+  const h=+s.mgmt.split('.')[3];if(h>=100&&h<=150)warn.push(`${s.mgmt} is inside automation1's DHCP range (.100 to .150).`);
+ }
+ if(!(s.fw_asn>=1&&s.fw_asn<=4294967295)){err.push('Firewall BGP AS should be 1 to 4294967295.');bad.push('fw_asn')}
+ if(!asaPort(s.inside)){err.push('Inside port should look like GigabitEthernet0/0.');bad.push('inside')}
+ if(!asaPort(s.outside)){err.push('Outside port should look like GigabitEthernet0/1.');bad.push('outside')}
+ if(s.inside===s.outside){err.push('Inside and outside must be different ports.');bad.push('inside','outside')}
+ if(s.omode==='static'){
+  const o=cidr(s.oip);if(!o){err.push('Outside IP/prefix should look like 203.0.113.2/24.');bad.push('oip')}
+  if(!isIp(s.ogw)){err.push('Outside gateway is not a valid address.');bad.push('ogw')}
+ }
+ if(!isIp(s.test_ip)){err.push('Internet test address is not a valid address.');bad.push('test_ip')}
+ if(!(s.mtu>=1280&&s.mtu<=9000)){err.push('MTU should be 1280 to 9000 (the ASAv default is 1500).');bad.push('mtu')}
+ // tenants with routed subnets
+ const vrfs=(F&&F.vrfs||[]).map(v=>v.name);
+ const nets=v=>(F&&F.networks||[]).filter(n=>n.vrf===v&&cidr(n.gateway));
+ const tenants=vrfs.map(v=>({vrf:v,nets:nets(v).map(n=>{const c=cidr(n.gateway);return{vlan:n.vlan,name:n.name,gw:c.ip,net:n2ip(c.base),mask:mask(c.len),cidr:n2ip(c.base)+'/'+c.len}})})).filter(t=>t.nets.length);
+ for(const v of vrfs)if(!tenants.find(t=>t.vrf===v))warn.push(`${v} has no network with a gateway (layer 2 only); it gets no edge link.`);
+ if(F&&!tenants.length)err.push(`${F.title} has no tenant network with a gateway to route.`);
+ if(!(s.tag>=2&&s.tag+tenants.length-1<=3967)){err.push('First 802.1Q tag should be 2 or more, leaving room for one tag per tenant.');bad.push('tag')}
+ const pool=cidr(s.pool),links=[];
+ if(!pool){err.push('Link pool is not a valid CIDR.');bad.push('pool')}
+ else if(pool.size<4*tenants.length){err.push(`Link pool holds ${pool.size} addresses; ${4*tenants.length} are needed.`);bad.push('pool')}
+ else tenants.forEach((t,i)=>{const net=pool.base+4*i;links.push({...t,dot1q:s.tag+i,net:n2ip(net)+'/30',bip:n2ip(net+1),fip:n2ip(net+2),nameif:nameif(t.vrf),internet:s.internet[t.vrf]!==false,allow:tenants.filter(u=>u.vrf!==t.vrf&&s.allow.includes(pairKey(t.vrf,u.vrf))).map(u=>u.vrf)})});
+ if(pool&&F){
+  const used=new Set((REG||[]).flatMap(f=>(f.switches||[]).flatMap(x=>[x.loopback0,x.loopback1,...(x.p2p||[])])).filter(Boolean).map(a=>String(a).split('/')[0]));
+  if(links.some(l=>used.has(l.bip)||used.has(l.fip))){err.push(`Link pool ${s.pool} overlaps fabric addresses; choose another pool.`);bad.push('pool')}
+  for(const t of tenants)for(const n of t.nets){const c=cidr(n.cidr);if(c.base<pool.base+pool.size&&pool.base<c.base+c.size){err.push(`Link pool ${s.pool} overlaps ${t.vrf} subnet ${n.cidr}.`);bad.push('pool')}}
+  const nlist=new Set(links.map(l=>l.nameif));if(nlist.size<links.length)err.push('Two tenant names give the same firewall interface name; rename one tenant.');
+ }
+ if(F&&!F.has_credentials)warn.push(`${F.title} has no switch login on automation1; the edge copies it from the fabric.`);
+ if(!links.some(l=>l.internet))warn.push('No tenant may reach the internet.');
+ return{err,warn,bad,F,B,tenants,links};
+}
+
+// ---------- configs and files (the same lines as templates/edge_border.j2 and edge_asa.j2) ----------
+function cfgBorder(m){
+ const s=S,L=['ip prefix-list EDGE-DEFAULT seq 5 permit 0.0.0.0/0','route-map EDGE-IN permit 10','  match ip address prefix-list EDGE-DEFAULT','route-map EDGE-OUT deny 10',
+  `interface ${s.bport}`,`  description EDGE to ${s.fw}`,'  no switchport',`  mtu ${s.mtu}`,'  no shutdown'];
+ m.links.forEach(l=>L.push(`interface ${s.bport}.${l.dot1q}`,`  description ${l.vrf} to ${s.fw}`,`  encapsulation dot1q ${l.dot1q}`,`  vrf member ${l.vrf}`,`  ip address ${l.bip}/30`,'  no shutdown'));
+ L.push(`router bgp ${m.B.bgp_asn}`);
+ m.links.forEach(l=>L.push(`  vrf ${l.vrf}`,'    address-family ipv4 unicast',`    neighbor ${l.fip}`,`      remote-as ${s.fw_asn}`,`      description ${s.fw} EDGE`,'      address-family ipv4 unicast','        route-map EDGE-IN in','        route-map EDGE-OUT out'));
+ return L.join('\n');
+}
+// A tenant's access list, in order: allowed tenants, deny the other tenants, then the internet (or deny)
+const acl=l=>[...l.allow.map(t=>`access-list ${l.vrf}_IN extended permit ip object-group NET-${l.vrf} object-group NET-${t}`),`access-list ${l.vrf}_IN extended deny ip any object-group NET-ALL-TENANTS`,l.internet?`access-list ${l.vrf}_IN extended permit ip object-group NET-${l.vrf} any`:`access-list ${l.vrf}_IN extended deny ip any any`];
+function cfgAsa(m){
+ const s=S,L=['same-security-traffic permit inter-interface',`interface ${s.inside}`,` description Fabric ${m.F.name} border`,' no shutdown'];
+ m.links.forEach(l=>L.push(`interface ${s.inside}.${l.dot1q}`,` description ${l.vrf} to ${m.B.name}`,` vlan ${l.dot1q}`,` nameif ${l.nameif}`,' security-level 50',` ip address ${l.fip} 255.255.255.252`));
+ const o=cidr(s.oip);
+ L.push(`interface ${s.outside}`,' description Untrusted zone',' nameif outside',' security-level 0',s.omode==='dhcp'?' ip address dhcp setroute':` ip address ${o?o.ip:'?'} ${o?mask(o.len):'?'}`,' no shutdown');
+ if(s.omode!=='dhcp')L.push(`route outside 0.0.0.0 0.0.0.0 ${s.ogw} 1`);
+ m.links.forEach(l=>{L.push(`object-group network NET-${l.vrf}`);l.nets.forEach(n=>L.push(` network-object ${n.net} ${n.mask}`))});
+ L.push('object-group network NET-ALL-TENANTS',...m.links.map(l=>` group-object NET-${l.vrf}`));
+ m.links.forEach(l=>l.nets.forEach(n=>L.push(`route ${l.nameif} ${n.net} ${n.mask} ${l.bip} 1`)));
+ m.links.filter(l=>l.internet).forEach(l=>L.push(`nat (${l.nameif},outside) after-auto source dynamic NET-${l.vrf} interface`));
+ L.push('access-list OUTSIDE_IN extended permit icmp any any time-exceeded','access-list OUTSIDE_IN extended permit icmp any any unreachable','access-group OUTSIDE_IN in interface outside');
+ L.push(`router bgp ${s.fw_asn}`,' bgp log-neighbor-changes',' address-family ipv4 unicast');
+ m.links.forEach(l=>L.push(`  neighbor ${l.bip} remote-as ${m.B.bgp_asn}`,`  neighbor ${l.bip} description ${m.B.name} ${l.vrf}`,`  neighbor ${l.bip} activate`,`  neighbor ${l.bip} default-originate`));
+ L.push('policy-map global_policy',' class inspection_default','  inspect icmp','  inspect icmp error');
+ L.push('','! Access lists: compared as a whole and rewritten when they differ (clear, lines, access-group)');
+ m.links.forEach(l=>L.push(...acl(l),`access-group ${l.vrf}_IN in interface ${l.nameif}`));
+ return L.join('\n');
+}
+function files(m){
+ const s=S,g='edge_'+slug(s.name),o=cidr(s.oip);
+ const inv=['all:','  children:',`    ${g}:`,'      children:',`        ${g}_borders:`,'          hosts:',`            ${m.B.name}:`,`              ansible_host: ${m.B.mgmt}`,`        ${g}_firewalls:`,'          hosts:',`            ${s.fw}:`,`              ansible_host: ${s.mgmt}`];
+ const gv=[`# Edge ${s.name} - generated by the edge designer`,'edge:',`  name: ${s.name}`,`  fabric: ${m.F.name}`,`  mtu: ${s.mtu}`,'  prefixlen: 30','  mask: 255.255.255.252',`  test_ip: ${s.test_ip}`];
+ const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/edge.yaml`]:gv.join('\n')+'\n'};
+ fm[`host_vars/${m.B.name}.yaml`]=['edge_role: border',`bgp_asn: ${m.B.bgp_asn}`,'edge_links:',...m.links.flatMap(l=>[`  - port: ${s.bport}`,`    dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    ip: ${l.bip}`,`    peer: ${s.fw}`,`    peer_ip: ${l.fip}`,`    peer_asn: ${s.fw_asn}`,`    internet: ${l.internet}`,`    source: ${l.nets[0].gw}`])].join('\n')+'\n';
+ fm[`host_vars/${s.fw}.yaml`]=['edge_role: firewall','ansible_network_os: cisco.asa.asa','ansible_become: false   # the ASA logs this user straight into enable mode (aaa authorization exec LOCAL auto-enable)',`bgp_asn: ${s.fw_asn}`,`inside_port: ${s.inside}`,`outside_port: ${s.outside}`,'outside:',`  mode: ${s.omode}`,...(s.omode==='static'&&o?[`  ip: ${o.ip}`,`  mask: ${mask(o.len)}`,`  gateway: ${s.ogw}`]:[]),'edge_links:',
+  ...m.links.flatMap(l=>[`  - dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    nameif: ${l.nameif}`,`    ip: ${l.fip}`,`    peer: ${m.B.name}`,`    peer_ip: ${l.bip}`,`    peer_asn: ${m.B.bgp_asn}`,`    internet: ${l.internet}`,`    allow: [${l.allow.join(', ')}]`,'    nets:',...l.nets.map(n=>`      - {net: ${n.net}, mask: ${n.mask}}`),'    acl:',...acl(l).map(x=>`      - ${x}`)])].join('\n')+'\n';
+ fm['design.json']=JSON.stringify(s,null,1)+'\n';
+ return fm;
+}
+
+// ---------- rendering ----------
+function fillSelects(){
+ const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(t)}</option>`;
+ $('fabric').innerHTML=opt('','(choose)',S.fabric)+(REG||[]).map(f=>opt(f.name,`${f.title}${borders(f).length?'':' (no border switch)'}`,S.fabric)).join('');
+ const bs=borders(fab(S.fabric));$('border').innerHTML=(bs.length?'':opt('','(none in this fabric)',S.border))+bs.map(b=>opt(b.name,`${b.name} (${b.mgmt})`,S.border)).join('');
+ $('omode').value=S.omode;
+}
+function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>{if(e.tagName!=='SELECT')e.value=S[e.dataset.k]??''});fillSelects()}
+function draw(m){
+ const s=S,box=(x,y,w,t,sub,c)=>`<rect x="${x-w/2}" y="${y-22}" width="${w}" height="44" rx="6" fill="${c}"/><text x="${x}" y="${y-3}" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">${esc(t)}</text><text x="${x}" y="${y+13}" font-size="10" fill="#fff" text-anchor="middle" opacity=".9">${esc(sub)}</text>`;
+ const line=(x1,x2,y,a,b)=>`<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="var(--soft)" stroke-width="1.6"/><text x="${x1+6}" y="${y-6}" font-size="10" fill="var(--soft)">${esc(a)}</text><text x="${x2-6}" y="${y-6}" font-size="10" fill="var(--soft)" text-anchor="end">${esc(b)}</text>`;
+ const short=p=>String(p||'').replace(/^Ethernet/i,'e').replace(/^GigabitEthernet/i,'Gi');
+ let h=`<rect x="10" y="20" width="190" height="200" rx="10" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/><text x="22" y="42" font-size="14" font-weight="800" fill="var(--ink)">${esc(m.F?m.F.title:'Fabric')}</text>`;
+ h+=`<text x="22" y="62" font-size="11" fill="var(--soft)">${m.links.map(l=>l.vrf).join(', ')||'no tenants'}</text>`;
+ h+=line(185,280,130,short(s.bport),short(s.inside))+line(440,520,130,short(s.outside),'');
+ h+=box(105,130,150,m.B?m.B.name:'border switch',m.B?'AS '+m.B.bgp_asn:'-','var(--purple)')+box(360,130,150,s.fw,`ASAv, AS ${s.fw_asn}`,'var(--claret)');
+ h+=`<ellipse cx="575" cy="130" rx="55" ry="34" fill="none" stroke="var(--soft)" stroke-dasharray="5 4"/><text x="575" y="126" font-size="12" font-weight="700" fill="var(--ink)" text-anchor="middle">Untrusted</text><text x="575" y="142" font-size="10" fill="var(--soft)" text-anchor="middle">${s.omode==='dhcp'?'GNS3 NAT, DHCP':esc(s.oip)}</text>`;
+ h+=`<text x="360" y="186" font-size="11" fill="var(--soft)" text-anchor="middle">${m.links.length} tenant subinterface${m.links.length===1?'':'s'}, eBGP default route</text>`;
+ $('topo').innerHTML=h;
+}
+function render(){
+ M=model();const m=M,s=S;
+ document.querySelectorAll('#f [data-k]').forEach(e=>e.classList.toggle('bad',m.bad.includes(e.dataset.k)));
+ document.querySelectorAll('.ostatic').forEach(e=>e.hidden=s.omode!=='static');
+ $('issues').innerHTML=[...m.err.map(t=>`<li class="err">${esc(t)}</li>`),...m.warn.map(t=>`<li class="warn">${esc(t)}</li>`)].join('')||'<li class="ok">No problems found.</li>';
+ draw(m);
+ $('poltab').innerHTML='<thead><tr><th>Tenant</th><th>Networks</th><th>Internet</th></tr></thead><tbody>'+(m.tenants.map(t=>`<tr><td><b>${esc(t.vrf)}</b></td><td>${t.nets.map(n=>`VLAN ${esc(n.vlan)} ${esc(n.cidr)}`).join('<br>')}</td><td><label class="chk"><input type="checkbox" data-inet="${esc(t.vrf)}"${s.internet[t.vrf]!==false?' checked':''}> allowed, with PAT</label></td></tr>`).join('')||'<tr><td colspan="3">-</td></tr>')+'</tbody>';
+ const T=m.tenants.map(t=>t.vrf);
+ $('mattab').innerHTML=T.length<2?'<tbody><tr><td class="muted">Only one tenant: nothing to allow between tenants.</td></tr></tbody>':
+  `<thead><tr><th></th>${T.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>`+T.map(a=>`<tr><th>${esc(a)}</th>${T.map(b=>a===b?'<td class="muted">-</td>':`<td><label class="chk" style="justify-content:center"><input type="checkbox" data-pair="${esc(pairKey(a,b))}"${s.allow.includes(pairKey(a,b))?' checked':''} aria-label="Allow ${esc(a)} and ${esc(b)}"> ${s.allow.includes(pairKey(a,b))?'allowed':'denied'}</label></td>`).join('')}</tr>`).join('')+'</tbody>';
+ $('cabtab').innerHTML='<thead><tr><th>From</th><th>Port</th><th>To</th><th>Port</th></tr></thead><tbody>'+(m.B?[[m.B.name,s.bport,s.fw,s.inside],[s.fw,s.outside,'GNS3 NAT node (untrusted zone)',s.omode==='dhcp'?'nat0':'-'],[s.fw,'Management0/0','management bridge','-']].map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join(''):'<tr><td colspan="4">-</td></tr>')+'</tbody>';
+ $('linktab').innerHTML='<thead><tr><th>Tenant</th><th>Border</th><th>Border IP</th><th>Firewall interface</th><th>Firewall IP</th><th>Internet</th><th>May reach</th></tr></thead><tbody>'+(m.links.map(l=>`<tr><td>${esc(l.vrf)}</td><td>${esc(s.bport)}.${l.dot1q}</td><td>${l.bip}/30</td><td>${esc(s.inside)}.${l.dot1q} <b>${esc(l.nameif)}</b></td><td>${l.fip}/30</td><td>${l.internet?'yes':'no'}</td><td>${l.allow.map(esc).join(', ')||'-'}</td></tr>`).join('')||'<tr><td colspan="7">-</td></tr>')+'</tbody>';
+ const devs=m.B?[m.B.name,s.fw]:[],cur=$('sel').value;
+ $('sel').innerHTML=devs.map(d=>`<option${d===cur?' selected':''}>${esc(d)}</option>`).join('');
+ $('cfg').textContent=!m.B||!m.links.length?'Choose a fabric with a border switch and tenant networks.':($('sel').value===s.fw?cfgAsa(m):cfgBorder(m));
+ const pl=(cidr(m.F&&m.F.design&&m.F.design.mgmt||'')||{len:24}).len;
+ $('boot').textContent=['enable','configure terminal',`hostname ${s.fw}`,'interface Management0/0',' nameif management',' security-level 100',` ip address ${s.mgmt||'<mgmt ip>'} ${mask(pl)}`,' no shutdown','username <user> password <password> privilege 15','enable password <password>','aaa authentication ssh console LOCAL','aaa authorization exec LOCAL auto-enable',`ssh ${s.mgmt?n2ip(Math.floor(ip2n(s.mgmt)/2**(32-pl))*2**(32-pl)):'<mgmt subnet>'} ${mask(pl)} management`,'crypto key generate rsa modulus 2048','write memory'].join('\n');
+ $('bootip').textContent=$('bootip2').textContent=s.mgmt||'<mgmt ip>';
+ $('dirname').textContent=slug(s.name);
+ updDeploy();
+}
+
+// ---------- events ----------
+$('f').addEventListener('input',e=>{
+ const t=e.target;if(!t.dataset.k)return;
+ S[t.dataset.k]=NUM.includes(t.dataset.k)?+t.value:t.value.trim();
+ if(t.dataset.k==='fabric'){const bs=borders(fab(S.fabric));S.border=bs[0]?bs[0].name:'';S.bport=bs[0]?nextPort(bs[0]):'';fill()}
+ else if(t.dataset.k==='border'){const sw=(fab(S.fabric)?.switches||[]).find(x=>x.name===S.border);S.bport=sw?nextPort(sw):'';fill()}
+ SAVED=false;render();
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.dataset.inet!==undefined){S.internet[t.dataset.inet]=t.checked;SAVED=false;render()}
+ else if(t.dataset.pair!==undefined){const k=t.dataset.pair;S.allow=S.allow.filter(x=>x!==k);if(t.checked)S.allow.push(k);SAVED=false;render()}
+});
+$('sel').addEventListener('change',render);
+
+// ---------- automation1 ----------
+const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
+async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
+function updDeploy(){
+ if(!API)return;const ok=M&&!M.err.length;
+ $('save').disabled=!ok||RUN;$('dry').disabled=$('run').disabled=!SAVED||RUN||!ok;$('commitbtn').disabled=RUN;
+ if(!SAVED)status('runmsg',ok?'Save first: the playbooks run from the saved files.':'Fix the errors in Checks first.');
+ else if(/^(Save first|Fix the errors)/.test($('runmsg').textContent))status('runmsg','');
+}
+async function load(){
+ try{
+  const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();REG=j.fabrics||[];DCIS=j.dcis||[];EDGES=j.edges||[];API=true;
+ }catch(e){REG=[];API=false}
+ $('apiui').hidden=!API;
+ $('apinote').textContent=API?'Save writes the edge files on automation1, Commit puts them in Git, and the playbooks configure the border switch and the firewall.':'This page reads the fabrics from automation1. Open it at http://<automation1>:8000/edge.html.';
+ $('edgesel').innerHTML='<option value="">(new edge)</option>'+EDGES.map(d=>`<option value="${esc(d.name)}">${esc(d.design.name||d.name)}</option>`).join('');
+ if(!S){
+  S=def();
+  const used=new Set(EDGES.map(x=>(x.design||{}).fabric));
+  const f=REG.find(f=>borders(f).length&&!used.has(f.name))||REG.find(f=>borders(f).length);
+  if(f){S.fabric=f.name;S.border=borders(f)[0].name;S.bport=nextPort(borders(f)[0]);S.name=f.title+'-EDGE'}
+  S.mgmt=freeMgmt();
+ }
+ fill();render();
+}
+$('edgeopen').addEventListener('click',()=>{
+ const d=EDGES.find(x=>x.name===$('edgesel').value);
+ if(!d){S=null;load();status('openmsg','New edge.','good');return}
+ S=Object.assign(def(),d.design);SAVED=true;fill();render();status('openmsg',`Opened edge ${d.design.name}.`,'good');
+});
+$('save').addEventListener('click',async()=>{
+ if(!M||M.err.length)return;
+ const fm=files(M),name=slug(S.name);
+ status('savemsg','Saving...');$('savefiles').hidden=true;
+ try{
+  const r=await fetch(`/api/edge/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:fm,copy_from:M.F.name})});
+  if(!r.ok){status('savemsg',await errText(r),'bad');return}
+  const j=await r.json();SAVED=true;
+  status('savemsg',`Saved ${j.saved.length} files${j.created.length?', copied the switch login from '+M.F.title:''}${j.removed.length?', removed '+j.removed.length+' old switch file(s)':''}. Commit them in step 2.`,'good');
+  $('savefiles').textContent=Object.entries(fm).filter(([k])=>k!=='design.json').map(([k,v])=>`# edge/${name}/${k}\n${v}`).join('\n');$('savefiles').hidden=false;
+  if(!$('cmsg').value)$('cmsg').value=`Edge ${S.name}: ${M.F.title} to ${S.fw}`;
+  const rr=await fetch('/api/registry',{cache:'no-store'});if(rr.ok)EDGES=(await rr.json()).edges||[];
+ }catch(e){status('savemsg','Lost the connection to automation1: '+e.message,'bad')}
+ updDeploy();
+});
+$('commitbtn').addEventListener('click',async()=>{
+ const msg=$('cmsg').value.trim();if(!msg){status('commitmsg','Write a commit message first','bad');return}
+ status('commitmsg','Committing...');
+ try{
+  const r=await fetch(`/api/edge/${slug(S.name)}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push:$('cpush').checked})});
+  if(!r.ok){status('commitmsg',await errText(r),'bad');return}
+  const j=await r.json();
+  status('commitmsg',`Committed ${j.commit}`+($('cpush').checked?(j.pushed?' and pushed to GitHub':`, but the push failed: ${j.push_error||'unknown error'}`):''),j.pushed===false&&$('cpush').checked?'bad':'good');
+ }catch(e){status('commitmsg','Lost the connection to automation1: '+e.message,'bad')}
+});
+async function run(check){
+ if(RUN)return;const pb=$('pbk').value,out=$('out');
+ RUN=true;updDeploy();$('confirm').hidden=true;out.textContent='';status('runmsg',`${check?'Dry run':'Running'}: ${pb}...`);
+ try{
+  const r=await fetch(`/api/edge/${slug(S.name)}/run/${pb}?check=${check}`,{method:'POST'});
+  if(!r.ok){status('runmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('runmsg',code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`,code==='0'?'good':'bad');
+ }catch(e){status('runmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('dry').addEventListener('click',()=>run(true));
+$('run').addEventListener('click',()=>{
+ if($('pbk').value==='edge_validate'){run(false);return}
+ $('confirmtext').innerHTML=`Deploy the edge config to <b>${esc(M.B.name)}</b> and <b>${esc(S.fw)}</b>? This changes the switch and the firewall. Run a dry run first if you haven't.`;
+ $('confirm').hidden=false;
+});
+$('confirmyes').addEventListener('click',()=>run(false));
+$('confirmno').addEventListener('click',()=>$('confirm').hidden=true);
+load();
+</script>
+</body>
+</html>

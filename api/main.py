@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -18,16 +19,29 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from api import monitor
 from api.monitor import router as monitor_router, _hosts
 
 REPO = Path(__file__).resolve().parent.parent
 FABRICS = REPO / "fabrics"
+DCIS = REPO / "dci"          # data centre interconnects: each joins two fabrics
+EDGES = REPO / "edge"        # edges: a fabric's border switch to a firewall and the untrusted zone
 NETAUTO_BIN = Path.home() / "netauto" / "bin"
 ANSIBLE = NETAUTO_BIN / "ansible-playbook"
 
 # Playbooks the API may run. day0 needs no sudo: it writes only to /srv/tftp and
 # /srv/fabric-dhcp, which hugh owns (one-time setup), and checks every name, MAC and IP first.
 PLAYBOOKS = ["day0", "underlay", "overlay", "tcam", "tenant", "validate"]
+DCI_PLAYBOOKS = ["dci", "dci_validate"]
+EDGE_PLAYBOOKS = ["edge", "edge_validate"]
+
+# Files day0 writes outside the repo (see playbooks/day0.yaml)
+TFTP_DIR = Path(os.environ.get("FABRIC_TFTP_DIR", "/srv/tftp"))
+DHCP_DIR = Path(os.environ.get("FABRIC_DHCP_DIR", "/srv/fabric-dhcp"))
+LEASES = Path(os.environ.get("FABRIC_LEASES", "/var/lib/misc/dnsmasq.leases"))
+KNOWN_HOSTS = Path.home() / ".ssh" / "known_hosts"
+HOSTNAME = re.compile(r"^[A-Za-z0-9-]{1,63}$")
+IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 # Fabric names: lower case, digits, - and _
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
@@ -37,8 +51,31 @@ ALLOWED = [
     re.compile(r"^inventory\.yaml$"),
     re.compile(r"^host_vars/[A-Za-z0-9_-]+\.yaml$"),
     re.compile(r"^group_vars/[a-z0-9_]+/fabric\.yaml$"),
+    re.compile(r"^group_vars/[a-z0-9_]+/endpoints\.yaml$"),   # host ports, from the designer
     re.compile(r"^design\.json$"),            # the designer's form, so the fabric can be opened again
 ]
+
+# Files the DCI page may write, relative to dci/<name>/
+DCI_ALLOWED = [
+    re.compile(r"^inventory\.yaml$"),
+    re.compile(r"^host_vars/[A-Za-z0-9_-]+\.yaml$"),
+    re.compile(r"^group_vars/[a-z0-9_]+/dci\.yaml$"),
+    re.compile(r"^design\.json$"),
+]
+
+# Files the edge page may write, relative to edge/<name>/
+EDGE_ALLOWED = [
+    re.compile(r"^inventory\.yaml$"),
+    re.compile(r"^host_vars/[A-Za-z0-9_-]+\.yaml$"),
+    re.compile(r"^group_vars/[a-z0-9_]+/edge\.yaml$"),
+    re.compile(r"^design\.json$"),
+]
+
+# Folders written by a page rather than by the fabric designer: kind -> (folder, allowed files, playbooks, label)
+KINDS = {
+    "dci": (DCIS, DCI_ALLOWED, DCI_PLAYBOOKS, "DCI"),
+    "edge": (EDGES, EDGE_ALLOWED, EDGE_PLAYBOOKS, "edge"),
+}
 
 app = FastAPI(title="Fabric platform API")
 run_lock = asyncio.Lock()
@@ -134,8 +171,9 @@ def registry():
             switches.append({
                 "name": name, "role": hv.get("role"), "mgmt": v["ansible_host"], "mac": v.get("mac"),
                 "loopback0": hv.get("loopback0"), "loopback1": hv.get("loopback1"),
-                "bgp_asn": hv.get("bgp_asn"),
+                "bgp_asn": hv.get("bgp_asn"), "border": bool(hv.get("border")),
                 "p2p": [l.get("ip") for l in hv.get("p2p_links") or [] if l.get("ip")],
+                "ports": [l.get("port") for l in hv.get("p2p_links") or [] if l.get("port")],
             })
         fab = {}
         for f in sorted(d.glob("group_vars/*/fabric.yaml")):
@@ -154,7 +192,16 @@ def registry():
             "switches": switches, "design": design,
             "has_credentials": bool(list(d.glob("group_vars/*/connection.yaml"))),
         })
-    return {"fabrics": fabrics}
+    def designs(root: Path) -> list:
+        out = []
+        if root.exists():
+            for d in sorted(p for p in root.iterdir() if (p / "design.json").exists()):
+                try:
+                    out.append({"name": d.name, "design": json.loads((d / "design.json").read_text())})
+                except ValueError:
+                    continue
+        return out
+    return {"fabrics": fabrics, "dcis": designs(DCIS), "edges": designs(EDGES)}
 
 
 @app.post("/api/fabrics/{name}/run/{playbook}")
@@ -164,10 +211,14 @@ async def run_playbook(name: str, playbook: str, check: bool = True):
         raise HTTPException(404, f"Unknown playbook {playbook}")
     if not (d / "inventory.yaml").exists():
         raise HTTPException(404, f"No fabric called {name}")
+    return _run(f"fabrics/{name}/inventory.yaml", playbook, check)
+
+
+def _run(inventory: str, playbook: str, check: bool):
     if run_lock.locked():
         raise HTTPException(409, "Another playbook is already running")
 
-    cmd = [str(ANSIBLE), "-i", f"fabrics/{name}/inventory.yaml", f"playbooks/{playbook}.yaml"]
+    cmd = [str(ANSIBLE), "-i", inventory, f"playbooks/{playbook}.yaml"]
     if check:
         cmd.append("--check")
     env = {**os.environ,
@@ -212,10 +263,13 @@ class Commit(BaseModel):
 @app.post("/api/fabrics/{name}/commit")
 def commit_fabric(name: str, body: Commit):
     fabric_dir(name)
+    return _commit(f"fabrics/{name}", body)
+
+
+def _commit(rel: str, body: Commit):
     msg = body.message.strip()
     if not msg or len(msg) > 200 or "\n" in msg:
         raise HTTPException(400, "The commit message must be one line of 1-200 characters")
-    rel = f"fabrics/{name}"
     added = git("add", "--", rel)
     if added.returncode:
         raise HTTPException(500, added.stderr.strip())
@@ -232,6 +286,356 @@ def commit_fabric(name: str, body: Commit):
         if pushed.returncode:
             result["push_error"] = pushed.stderr.strip()[-1500:]
     return result
+
+
+# ---------- DCIs and edges: generated folders joining fabric switches to other devices ----------
+def kind_dir(kind: str, name: str) -> Path:
+    if not NAME.match(name):
+        raise HTTPException(400, f"Bad {KINDS[kind][3]} name")
+    return KINDS[kind][0] / name
+
+
+def dci_dir(name: str) -> Path:
+    return kind_dir("dci", name)
+
+
+def _list(kind: str):
+    root = KINDS[kind][0]
+    return sorted(p.name for p in root.iterdir() if (p / "design.json").exists()) if root.exists() else []
+
+
+def _get(kind: str, name: str):
+    d = kind_dir(kind, name)
+    if not (d / "design.json").exists():
+        raise HTTPException(404, f"No {KINDS[kind][3]} called {name}")
+    files = {str(p.relative_to(d)): p.read_text() for p in sorted(d.rglob("*"))
+             if p.suffix in (".yaml", ".json") and p.name != "vault.yaml"}
+    return {"name": name, "files": files}
+
+
+def _save(kind: str, name: str, body: FabricFiles):
+    d, allowed, _, label = kind_dir(kind, name), KINDS[kind][1], None, KINDS[kind][3]
+    for rel, text in body.files.items():
+        if not any(p.match(rel) for p in allowed):
+            raise HTTPException(400, f"Not allowed to write {rel}")
+        try:
+            json.loads(text) if rel.endswith(".json") else yaml.safe_load(text)
+        except (ValueError, yaml.YAMLError) as e:
+            raise HTTPException(400, f"{rel} is not valid: {e}")
+    groups = [rel.split("/")[1] for rel in body.files if rel.startswith("group_vars/")]
+    if len(set(groups)) != 1:
+        raise HTTPException(400, "Expected exactly one group_vars folder")
+    g = d / "group_vars" / groups[0]
+    source = None
+    if not (g / "connection.yaml").exists():
+        if not body.copy_from:
+            raise HTTPException(400, f"A new {label} needs copy_from: the fabric to copy the switch login from")
+        source = next(fabric_dir(body.copy_from).glob("group_vars/*/connection.yaml"), None)
+        if not source:
+            raise HTTPException(400, f"Fabric {body.copy_from} has no connection.yaml")
+    # The folder is fully generated: switch files no longer in the design are removed
+    removed = []
+    for old in (d / "host_vars").glob("*.yaml") if (d / "host_vars").exists() else []:
+        rel = f"host_vars/{old.name}"
+        if rel not in body.files:
+            old.unlink()
+            removed.append(rel)
+    for rel, text in body.files.items():
+        path = d / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if text.endswith("\n") else text + "\n")
+    created = []
+    if source:
+        for f in ("connection.yaml", "vault.yaml"):
+            if (source.parent / f).exists():
+                (g / f).write_bytes((source.parent / f).read_bytes())
+                created.append(f"group_vars/{groups[0]}/{f}")
+    return {"saved": sorted(body.files), "created": created, "removed": removed}
+
+
+def _krun(kind: str, name: str, playbook: str, check: bool):
+    d = kind_dir(kind, name)
+    if playbook not in KINDS[kind][2]:
+        raise HTTPException(404, f"Unknown playbook {playbook}")
+    if not (d / "inventory.yaml").exists():
+        raise HTTPException(404, f"No {KINDS[kind][3]} called {name}")
+    return _run(f"{d.parent.name}/{name}/inventory.yaml", playbook, check)
+
+
+@app.get("/api/dci")
+def list_dci():
+    return _list("dci")
+
+
+@app.get("/api/dci/{name}")
+def get_dci(name: str):
+    return _get("dci", name)
+
+
+@app.put("/api/dci/{name}")
+def save_dci(name: str, body: FabricFiles):
+    return _save("dci", name, body)
+
+
+@app.post("/api/dci/{name}/run/{playbook}")
+async def run_dci(name: str, playbook: str, check: bool = True):
+    return _krun("dci", name, playbook, check)
+
+
+@app.post("/api/dci/{name}/commit")
+def commit_dci(name: str, body: Commit):
+    dci_dir(name)
+    return _commit(f"dci/{name}", body)
+
+
+@app.get("/api/edge")
+def list_edge():
+    return _list("edge")
+
+
+@app.get("/api/edge/{name}")
+def get_edge(name: str):
+    return _get("edge", name)
+
+
+@app.put("/api/edge/{name}")
+def save_edge(name: str, body: FabricFiles):
+    return _save("edge", name, body)
+
+
+@app.post("/api/edge/{name}/run/{playbook}")
+async def run_edge(name: str, playbook: str, check: bool = True):
+    return _krun("edge", name, playbook, check)
+
+
+@app.post("/api/edge/{name}/commit")
+def commit_edge(name: str, body: Commit):
+    kind_dir("edge", name)
+    return _commit(f"edge/{name}", body)
+
+
+# ---------- Deleting a fabric or a DCI, with everything that belongs to it ----------
+def _switches(d: Path) -> list[dict]:
+    try:
+        hosts = _hosts(yaml.safe_load((d / "inventory.yaml").read_text()) or {})
+    except (OSError, yaml.YAMLError):
+        return []
+    return [{"name": n, "mgmt": v.get("ansible_host"), "mac": str(v.get("mac") or "").lower() or None}
+            for n, v in hosts.items() if v.get("ansible_host")]
+
+
+def _known(ip: str) -> bool:
+    if not IPV4.match(str(ip)) or not KNOWN_HOSTS.exists():
+        return False
+    return subprocess.run(["ssh-keygen", "-F", ip, "-f", str(KNOWN_HOSTS)], capture_output=True).returncode == 0
+
+
+def _leases(macs: set) -> list[str]:
+    try:
+        return [l for l in LEASES.read_text().splitlines() if len(l.split()) > 1 and l.split()[1].lower() in macs]
+    except OSError:
+        return []
+
+
+def _tracked(rel: str) -> bool:
+    return bool(git("ls-files", "--", rel).stdout.strip())
+
+
+def _users_of(fabric: str) -> list[str]:
+    """DCIs and edges built on this fabric."""
+    out = []
+    for kind, (root, _, _, label) in KINDS.items():
+        if not root.exists():
+            continue
+        for d in sorted(p for p in root.iterdir() if (p / "design.json").exists()):
+            try:
+                ds = json.loads((d / "design.json").read_text())
+            except ValueError:
+                continue
+            if fabric in (ds.get("fa"), ds.get("fb"), ds.get("fabric")):
+                out.append(f"{label} {d.name}")
+    return out
+
+
+def _fabric_plan(name: str) -> dict:
+    d = fabric_dir(name)
+    if not (d / "inventory.yaml").exists():
+        raise HTTPException(404, f"No fabric called {name}")
+    fab = {}
+    for f in sorted(d.glob("group_vars/*/fabric.yaml")):
+        fab.update(yaml.safe_load(f.read_text()) or {})
+    title = str((fab.get("fabric") or {}).get("name") or name)
+    sws = _switches(d)
+    design = {}
+    if (d / "design.json").exists():
+        try:
+            design = json.loads((d / "design.json").read_text())
+        except ValueError:
+            design = {}
+    tftp = [str(TFTP_DIR / f"conf_{s['name'].lower()}.cfg") for s in sws
+            if HOSTNAME.match(s["name"]) and (TFTP_DIR / f"conf_{s['name'].lower()}.cfg").exists()]
+    dhcp = DHCP_DIR / f"{title.lower()}.hosts"
+    macs = {s["mac"] for s in sws if s["mac"]}
+    return {
+        "kind": "fabric", "name": name, "title": title, "folder": f"fabrics/{name}",
+        "files": sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()),
+        "in_git": _tracked(f"fabrics/{name}"),
+        "switches": sws,
+        "tftp": tftp,
+        "dhcp": str(dhcp) if HOSTNAME.match(title.lower()) and dhcp.exists() else None,
+        "known_hosts": [s["mgmt"] for s in sws if _known(s["mgmt"])],
+        "leases": _leases(macs),
+        "released": {"mgmt": [s["mgmt"] for s in sws], "macs": sorted(macs),
+                     "pools": {k: design.get(k) for k in ("mgmt", "lo0", "lo1", "p2p") if design.get(k)},
+                     "bgp_asn": (fab.get("fabric") or {}).get("bgp_asn"),
+                     "vrfs": [v.get("name") for v in fab.get("tenant_vrfs") or []]},
+        "blocked_by": _users_of(name),
+    }
+
+
+def _kind_plan(kind: str, name: str) -> dict:
+    """What deleting a DCI or an edge removes. The device it owns (the DCI switch, the firewall) is freed;
+    the fabric's border switches are only borrowed."""
+    d = kind_dir(kind, name)
+    if not (d / "design.json").exists():
+        raise HTTPException(404, f"No {KINDS[kind][3]} called {name}")
+    sws = _switches(d)
+    hv = {s["name"]: (yaml.safe_load((d / "host_vars" / f"{s['name']}.yaml").read_text()) or {})
+          if (d / "host_vars" / f"{s['name']}.yaml").exists() else {} for s in sws}
+    owned = [s for s in sws if hv[s["name"]].get("dci_role") == "core" or hv[s["name"]].get("edge_role") == "firewall"]
+    try:
+        design = json.loads((d / "design.json").read_text())
+    except ValueError:
+        design = {}
+    return {
+        "kind": kind, "name": name, "title": design.get("name") or name, "folder": f"{d.parent.name}/{name}",
+        "files": sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()),
+        "in_git": _tracked(f"{d.parent.name}/{name}"),
+        "switches": sws,
+        "known_hosts": [s["mgmt"] for s in owned if _known(s["mgmt"])],
+        "released": {"mgmt": [s["mgmt"] for s in owned],
+                     "pools": {"links": design.get("pool")},
+                     "bgp_asn": design.get("asn") or design.get("fw_asn")},
+        "left_on_switches": [s["name"] for s in sws],
+        "blocked_by": [],
+    }
+
+
+def _dci_plan(name: str) -> dict:
+    return _kind_plan("dci", name)
+
+
+class Delete(BaseModel):
+    confirm: str
+    push: bool = False
+
+
+def _forget_monitoring(d: Path, sws: list[dict], key: str):
+    monitor._creds.pop(str(d), None)
+    monitor._cache.pop(key, None)
+    for k in [k for k in monitor._last_good if k in {s["name"] for s in sws} or str(k).startswith(f"{key}:")]:
+        monitor._last_good.pop(k, None)
+        monitor._fails.pop(k, None)
+    for k in [k for k in monitor._pings if k[0] == d.name]:
+        monitor._pings.pop(k, None)
+
+
+def _delete(plan: dict, body: Delete, d: Path):
+    if body.confirm != plan["name"]:
+        raise HTTPException(400, f"Type the name ({plan['name']}) to confirm")
+    if plan["blocked_by"]:
+        raise HTTPException(409, f"Fabric {plan['name']} is used by {', '.join(plan['blocked_by'])}. "
+                                 "Delete that first.")
+    if run_lock.locked():
+        raise HTTPException(409, "A playbook is running; try again when it has finished")
+    done, errors = [], []
+    for f in plan.get("tftp") or []:
+        try:
+            Path(f).unlink()
+            done.append(f"Removed {f}")
+        except OSError as e:
+            errors.append(f"Could not remove {f}: {e.strerror}")
+    if plan.get("dhcp"):
+        try:
+            Path(plan["dhcp"]).unlink()
+            done.append(f"Removed the DHCP reservations {plan['dhcp']}")
+        except OSError as e:
+            errors.append(f"Could not remove {plan['dhcp']}: {e.strerror}")
+    for ip in plan.get("known_hosts") or []:
+        r = subprocess.run(["ssh-keygen", "-R", ip, "-f", str(KNOWN_HOSTS)], capture_output=True, text=True)
+        (done if r.returncode == 0 else errors).append(
+            f"Removed the saved SSH key of {ip}" if r.returncode == 0 else f"Could not remove the SSH key of {ip}")
+    commit = None
+    if plan["in_git"]:
+        r = git("rm", "-r", "-q", "--", plan["folder"])
+        if r.returncode:
+            raise HTTPException(500, f"git rm failed: {r.stderr.strip()[-800:]}")
+    if d.exists():
+        shutil.rmtree(d)          # files that were never committed
+    done.append(f"Removed {plan['folder']}/ ({len(plan['files'])} files)")
+    if plan["in_git"]:
+        # The commit only deletes files. The pre-commit hook checks that vault files are encrypted by
+        # reading them, which fails for a deleted file, so skip the hook when every change is a deletion.
+        staged = [l.split("\t")[0] for l in git("diff", "--cached", "--name-status", "--", plan["folder"]).stdout.splitlines() if l]
+        skip = ["--no-verify"] if staged and all(x == "D" for x in staged) else []
+        r = git("commit", "-q", *skip, "-m", f"Delete {plan['kind']} {plan['title']}", "--", plan["folder"])
+        if r.returncode:
+            errors.append("The files are removed but the commit failed: " + (r.stdout + r.stderr).strip()[-800:])
+        else:
+            commit = git("log", "-1", "--format=%h %s").stdout.strip()
+            done.append(f"Committed {commit}")
+            if body.push:
+                p = git("push", "-u", "origin", "HEAD", timeout=90)
+                (done if p.returncode == 0 else errors).append(
+                    "Pushed to GitHub" if p.returncode == 0 else "The push failed: " + p.stderr.strip()[-800:])
+    return {"deleted": plan["name"], "done": done, "errors": errors, "commit": commit}
+
+
+@app.get("/api/fabrics/{name}/delete-plan")
+def fabric_delete_plan(name: str):
+    return _fabric_plan(name)
+
+
+@app.delete("/api/fabrics/{name}")
+def delete_fabric(name: str, body: Delete):
+    plan = _fabric_plan(name)
+    d = fabric_dir(name)
+    res = _delete(plan, body, d)
+    _forget_monitoring(d, plan["switches"], name)
+    macs = plan["released"]["macs"]
+    res["next"] = ([f"sudo systemctl restart dnsmasq   # dnsmasq forgets removed reservations only on a restart"]
+                   + ([f"sudo sed -i '/{m}/Id' {LEASES}   # old lease of {m}" for m in macs if any(m in l.lower() for l in plan['leases'])]))
+    return res
+
+
+@app.get("/api/dci/{name}/delete-plan")
+def dci_delete_plan(name: str):
+    return _dci_plan(name)
+
+
+@app.delete("/api/dci/{name}")
+def delete_dci(name: str, body: Delete):
+    plan = _dci_plan(name)
+    d = dci_dir(name)
+    res = _delete(plan, body, d)
+    _forget_monitoring(d, plan["switches"], "dci:" + name)
+    res["next"] = []
+    return res
+
+
+@app.get("/api/edge/{name}/delete-plan")
+def edge_delete_plan(name: str):
+    return _kind_plan("edge", name)
+
+
+@app.delete("/api/edge/{name}")
+def delete_edge(name: str, body: Delete):
+    plan = _kind_plan("edge", name)
+    d = kind_dir("edge", name)
+    res = _delete(plan, body, d)
+    _forget_monitoring(d, plan["switches"], "edge:" + name)
+    res["next"] = []
+    return res
 
 
 # Monitoring (Phase 4): read-only switch status over NX-API

@@ -1,0 +1,35 @@
+{# Edge handoff on a fabric's border switch, from the edge designer. One subinterface and one eBGP
+   session per tenant VRF to the firewall. Only a default route is accepted from the firewall,
+   and nothing is advertised to it (it has static routes to the tenant subnets). #}
+ip prefix-list EDGE-DEFAULT seq 5 permit 0.0.0.0/0
+route-map EDGE-IN permit 10
+  match ip address prefix-list EDGE-DEFAULT
+route-map EDGE-OUT deny 10
+{% for p in edge_links | map(attribute='port') | unique %}
+interface {{ p }}
+  description EDGE to {{ edge_links[0].peer }}
+  no switchport
+  mtu {{ edge.mtu }}
+  no shutdown
+{% endfor %}
+{% for l in edge_links %}
+interface {{ l.port }}.{{ l.dot1q }}
+  description {{ l.vrf }} to {{ l.peer }}
+  encapsulation dot1q {{ l.dot1q }}
+  vrf member {{ l.vrf }}
+  ip address {{ l.ip }}/{{ edge.prefixlen }}
+  no shutdown
+{% endfor %}
+router bgp {{ bgp_asn }}
+{% for v in edge_links | map(attribute='vrf') | unique %}
+  vrf {{ v }}
+    address-family ipv4 unicast
+{% for l in edge_links if l.vrf == v %}
+    neighbor {{ l.peer_ip }}
+      remote-as {{ l.peer_asn }}
+      description {{ l.peer }} EDGE
+      address-family ipv4 unicast
+        route-map EDGE-IN in
+        route-map EDGE-OUT out
+{% endfor %}
+{% endfor %}

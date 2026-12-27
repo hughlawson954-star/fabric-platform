@@ -34,13 +34,20 @@ td.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 #conflicts .info{border-color:var(--line);color:var(--soft)}
 #conflicts .ok{border-color:var(--ok);color:var(--ok)}
 .err{background:var(--claret);color:#fff;padding:10px 12px;border-radius:6px}
+.btn{min-height:40px;padding:6px 12px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.btn.danger{border-color:var(--bad);color:var(--bad)}.btn.danger.fill{background:var(--bad);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+#delbox{border:2px solid var(--bad);border-radius:10px;padding:14px 16px;margin-top:14px;background:var(--card)}
+#delbox h3{margin:0 0 8px}#delbox ul{margin:4px 0 10px;padding-left:20px}#delbox li{margin-bottom:3px}
+.ok2{color:var(--ok)}.bad2{color:var(--bad)}
+pre.cmd{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;overflow-x:auto}
 </style>
 </head>
 <body>
 <header class="band">
  <div class="wrap">
   <h1>Fabric registry</h1>
-  <p class="muted" style="margin:.3em 0 0">Every fabric on automation1, with its switches, addresses and numbers, read from the fabric files in Git. Nothing here is stored separately, so it is always up to date. <a href="/">Fabric designer</a> · <a href="/ops.html">Operations</a></p>
+  <p class="muted" style="margin:.3em 0 0">Every fabric on automation1, with its switches, addresses and numbers, read from the fabric files in Git. Nothing here is stored separately, so it is always up to date. <a href="/">Fabric designer</a> · <a href="/ops.html">Operations</a> · <a href="/dci.html">DCI</a> · <a href="/edge.html">Edge</a></p>
   <div class="err" id="error" hidden></div>
  </div>
 </header>
@@ -61,6 +68,16 @@ td.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 
 <section class="band" style="padding-top:0">
  <div class="wrap">
+  <h2>Data centre interconnects</h2>
+  <div class="scroll panel"><table id="dcitab"></table></div>
+  <h2 style="margin-top:22px">Edges</h2>
+  <div class="scroll panel"><table id="edgetab"></table></div>
+  <div id="delbox" hidden aria-live="polite"></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
   <h2>Devices</h2>
   <p><label><span class="muted">Filter </span><input id="filter" placeholder="Name, address, MAC or fabric"></label></p>
   <div class="scroll panel"><table id="devtab"></table></div>
@@ -73,14 +90,14 @@ const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ip2n=s=>String(s).split('/')[0].split('.').reduce((a,b)=>a*256+ +b,0);
 const n2ip=n=>[3,2,1,0].map(k=>Math.floor(n/256**k)%256).join('.');
-let F=[];
+let F=[],D=[],E=[];
 
 function cidr(s){const m=/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(String(s||''));if(!m)return null;const size=2**(32-+m[2]);return{base:Math.floor(ip2n(m[1])/size)*size,size}}
 function range(addrs){const v=addrs.filter(Boolean).map(ip2n).sort((a,b)=>a-b);return v.length?(v.length===1?n2ip(v[0]):`${n2ip(v[0])} to ${n2ip(v[v.length-1])}`):'-'}
 function pool(f,k,addrs){const d=f.design&&f.design[k];return d?esc(d):`<span class="muted">${esc(range(addrs))}</span>`}
 
 async function load(){
- try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);F=(await r.json()).fabrics;render()}
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();F=j.fabrics;D=j.dcis||[];E=j.edges||[];render()}
  catch(e){$('error').textContent='Could not read the registry: '+e.message;$('error').hidden=false}
 }
 
@@ -109,14 +126,20 @@ function conflicts(){
 function render(){
  const c=conflicts();
  $('conflicts').innerHTML=c.length?c.map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join(''):`<li class="ok">No conflicts: no two fabrics share a management address, MAC or switch name.</li>`;
- $('fabtab').innerHTML='<thead><tr><th>Fabric</th><th>Switches</th><th>Management</th><th>Loopback0</th><th>Loopback1</th><th>Links</th><th>BGP AS</th><th>Tenant</th><th>Saved design</th><th>Switch login</th></tr></thead><tbody>'
+ $('fabtab').innerHTML='<thead><tr><th>Fabric</th><th>Switches</th><th>Management</th><th>Loopback0</th><th>Loopback1</th><th>Links</th><th>BGP AS</th><th>Tenant</th><th>Saved design</th><th>Switch login</th><th></th></tr></thead><tbody>'
   +F.map(f=>{const sw=f.switches||[],sp=sw.filter(s=>s.role==='spine').length;
    const asns=[...new Set(sw.map(s=>s.bgp_asn).filter(Boolean))];
    return `<tr><td><b>${esc(f.title)}</b><br><span class="muted">fabrics/${esc(f.name)}</span></td><td>${sp} spines, ${sw.length-sp} leaves</td>`
    +`<td class="mono">${esc(range(sw.map(s=>s.mgmt)))}</td><td class="mono">${pool(f,'lo0',sw.map(s=>s.loopback0))}</td><td class="mono">${pool(f,'lo1',sw.map(s=>s.loopback1))}</td><td class="mono">${pool(f,'p2p',sw.flatMap(s=>s.p2p||[]))}</td>`
    +`<td>${esc(asns.length>3?asns[0]+' to '+asns[asns.length-1]:asns.join(', '))}</td>`
    +`<td>${(f.vrfs||[]).map(v=>`${esc(v.name)} (L3 VNI ${esc(v.l3vni)})`).join('<br>')}${(f.networks||[]).length?'<br><span class="muted">'+(f.networks||[]).map(n=>`VLAN ${esc(n.vlan)} = VNI ${esc(n.vni)}`).join(', ')+'</span>':''}</td>`
-   +`<td class="${f.design?'yes':'no'}">${f.design?'Yes':'No'}</td><td class="${f.has_credentials?'yes':'no'}">${f.has_credentials?'Yes':'No'}</td></tr>`}).join('')+'</tbody>';
+   +`<td class="${f.design?'yes':'no'}">${f.design?'Yes':'No'}</td><td class="${f.has_credentials?'yes':'no'}">${f.has_credentials?'Yes':'No'}</td>`
+   +`<td><button type="button" class="btn danger" data-del="fabrics/${esc(f.name)}">Delete...</button></td></tr>`}).join('')+'</tbody>';
+ const title=n=>(F.find(f=>f.name===n)||{}).title||n;
+ $('dcitab').innerHTML='<thead><tr><th>DCI</th><th>Joins</th><th>Method</th><th>DCI switch</th><th>Link pool</th><th>BGP AS</th><th></th></tr></thead><tbody>'
+  +(D.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(title(g.fa))}-${esc(title(g.fb))} DCI</b><br><span class="muted">dci/${esc(x.name)}</span></td><td>${esc(title(g.fa))} and ${esc(title(g.fb))}</td><td>${esc(g.mode||'-')}</td><td>${esc(g.core||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.asn||'-')}</td><td><button type="button" class="btn danger" data-del="dci/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="7" class="muted">No DCIs.</td></tr>')+'</tbody>';
+ $('edgetab').innerHTML='<thead><tr><th>Edge</th><th>Fabric</th><th>Border</th><th>Firewall</th><th>Link pool</th><th>Firewall AS</th><th>Outside</th><th></th></tr></thead><tbody>'
+  +(E.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(g.name||x.name)}</b><br><span class="muted">edge/${esc(x.name)}</span></td><td>${esc(title(g.fabric))}</td><td>${esc(g.border||'-')} ${esc(g.bport||'')}</td><td>${esc(g.fw||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.fw_asn||'-')}</td><td>${g.omode==='static'?esc(g.oip):'DHCP (GNS3 NAT)'}</td><td><button type="button" class="btn danger" data-del="edge/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No edges.</td></tr>')+'</tbody>';
  devices();
 }
 
@@ -129,6 +152,52 @@ function devices(){
   +(rows.length?'':'<tr><td colspan="8" class="muted">No devices match.</td></tr>')+'</tbody>';
 }
 $('filter').addEventListener('input',devices);
+
+// ---------- delete a fabric or a DCI: show exactly what goes, then ask for the name ----------
+let DEL=null;
+const api=k=>{const[kind,...n]=k.split('/');return `/api/${kind}/${encodeURIComponent(n.join('/'))}`};
+async function askDelete(key){
+ const box=$('delbox');box.hidden=false;box.innerHTML='<p class="muted">Reading what belongs to it...</p>';box.scrollIntoView({block:'center'});
+ try{
+  const r=await fetch(api(key)+'/delete-plan',{cache:'no-store'});if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
+  DEL={key,plan:await r.json()};
+ }catch(e){box.innerHTML=`<p class="bad2">${esc(e.message)}</p>`;return}
+ const p=DEL.plan,R=p.released||{},li=a=>a.map(x=>`<li>${x}</li>`).join('');
+ const what={dci:'DCI',edge:'edge'}[p.kind]||'fabric';
+ box.innerHTML=`<h3>Delete ${what} ${esc(p.title)}?</h3>`
+  +(p.blocked_by.length?`<p class="bad2"><b>Not possible yet:</b> ${p.blocked_by.map(esc).join(', ')} ${p.blocked_by.length>1?'are':'is'} built on this fabric. Delete ${p.blocked_by.length>1?'them':'it'} first (in the tables above).</p>`:'')
+  +`<p style="margin:0">This removes from automation1:</p><ul>`
+  +li([`<span class="mono">${esc(p.folder)}/</span>: ${p.files.length} files (inventory, switch files, design${p.kind==='fabric'?', host ports':''}, the copy of the switch login)${p.in_git?', and a Git commit that deletes them':', never committed'}`])
+  +(p.tftp&&p.tftp.length?li([`${p.tftp.length} POAP config${p.tftp.length>1?'s':''} in /srv/tftp`]):'')
+  +(p.dhcp?li([`The DHCP reservations <span class="mono">${esc(p.dhcp)}</span>`]):'')
+  +(p.known_hosts.length?li([`Saved SSH keys of ${p.known_hosts.map(esc).join(', ')}`]):'')
+  +`</ul><p style="margin:0">It frees for reuse (nothing else is stored, the registry simply stops listing them):</p><ul>`
+  +li([R.mgmt&&R.mgmt.length?`Management addresses ${R.mgmt.map(esc).join(', ')}`:'',R.macs&&R.macs.length?`${R.macs.length} POAP MACs`:'',
+       ...Object.entries(R.pools||{}).filter(([,v])=>v).map(([k,v])=>`${({mgmt:'Management subnet (shared, stays in use by other fabrics)',lo0:'Loopback0 pool',lo1:'Loopback1 pool',p2p:'Link pool',links:p.kind==='edge'?'Edge link pool':'DCI link pool'})[k]||k} <span class="mono">${esc(v)}</span>`),
+       R.bgp_asn?`BGP AS ${esc(R.bgp_asn)}`:''].filter(Boolean))
+  +`</ul><p class="muted" style="margin:0 0 8px">Not touched: the switches themselves${p.kind!=='fabric'?' (the '+what+' config stays on '+p.left_on_switches.map(esc).join(', ')+' until you remove or wipe it)':' and their running configs'}, the VMs in GNS3, and Git history (an old commit can bring it back).${p.leases&&p.leases.length?` dnsmasq still holds ${p.leases.length} lease${p.leases.length>1?'s':''} for these MACs; the commands for that are shown after the delete.`:''}</p>`
+  +`<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label><span class="muted">Type <b>${esc(p.name)}</b> to confirm</span><br><input id="delname" autocomplete="off" style="width:220px"></label>`
+  +`<label style="display:flex;gap:6px;align-items:center;min-height:42px"><input type="checkbox" id="delpush" style="width:auto;min-height:0"${p.in_git?'':' disabled'}> Push to GitHub</label>`
+  +`<button type="button" class="btn danger fill" id="dodel" disabled>Delete ${what}</button><button type="button" class="btn" id="nodel">Cancel</button></div><div id="delres"></div>`;
+ const ok=()=>{$('dodel').disabled=$('delname').value.trim()!==p.name||p.blocked_by.length>0};
+ $('delname').addEventListener('input',ok);$('nodel').addEventListener('click',()=>{box.hidden=true;DEL=null});
+ $('dodel').addEventListener('click',doDelete);
+ if(!p.blocked_by.length)$('delname').focus();
+}
+async function doDelete(){
+ if(!DEL)return;const p=DEL.plan;$('dodel').disabled=true;$('delres').innerHTML='<p class="muted">Deleting...</p>';
+ try{
+  const r=await fetch(api(DEL.key),{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:$('delname').value.trim(),push:$('delpush').checked})});
+  if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
+  const j=await r.json();
+  $('delbox').innerHTML=`<h3>${({dci:'DCI',edge:'Edge'})[p.kind]||'Fabric'} ${esc(p.title)} deleted</h3><ul>${j.done.map(x=>`<li class="ok2">${esc(x)}</li>`).join('')}${j.errors.map(x=>`<li class="bad2">${esc(x)}</li>`).join('')}</ul>`
+   +(j.next&&j.next.length?`<p style="margin:0">Last step, on automation1 (needs sudo, so the page cannot do it):</p><pre class="cmd">${j.next.map(esc).join('\n')}</pre>`:'')
+   +`<button type="button" class="btn" id="delclose">Close</button>`;
+  $('delclose').addEventListener('click',()=>{$('delbox').hidden=true});
+  DEL=null;load();
+ }catch(e){$('delres').innerHTML=`<p class="bad2">${esc(e.message)}</p>`;$('dodel').disabled=false}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b)askDelete(b.dataset.del)});
 load();
 }
 </script>
