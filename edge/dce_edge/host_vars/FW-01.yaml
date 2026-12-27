@@ -15,10 +15,11 @@ edge_links:
     peer_ip: 172.20.0.1
     peer_asn: 65000
     internet: true
-    allow: []
+    allow: [TENANT-B]
     nets:
       - {net: 192.168.10.0, mask: 255.255.255.0}
     acl:
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A object-group NET-TENANT-B
       - access-list TENANT-A_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A any
   - dot1q: 202
@@ -29,9 +30,10 @@ edge_links:
     peer_ip: 172.20.0.5
     peer_asn: 65000
     internet: true
-    allow: []
+    allow: [TENANT-A]
     nets:
       - {net: 192.168.30.0, mask: 255.255.255.0}
     acl:
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B object-group NET-TENANT-A
       - access-list TENANT-B_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B any
