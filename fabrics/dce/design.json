@@ -1,0 +1,75 @@
+{
+ "name": "DCE",
+ "ospf": "UNDERLAY",
+ "spines": 1,
+ "leaves": 2,
+ "spinePrefix": "DCE-SPINE-",
+ "leafPrefix": "DCE-LEAF-",
+ "underlay": "ospf",
+ "asn": 65000,
+ "leafAsn": 65101,
+ "mtu": 9216,
+ "agw": "0000.2222.3333",
+ "mgmt": "10.50.99.0/24",
+ "mSpine": 31,
+ "mLeaf": 41,
+ "lo0": "10.2.0.0/24",
+ "lo1": "10.2.1.0/24",
+ "p2p": "10.1.0.0/24",
+ "spinePort": 1,
+ "leafPort": 1,
+ "vrfs": [
+  {
+   "name": "TENANT-A",
+   "l3vni": 50000,
+   "l3vlan": 3000
+  },
+  {
+   "name": "TENANT-B",
+   "l3vni": 50001,
+   "l3vlan": 3001
+  }
+ ],
+ "nets": [
+  {
+   "vlan": 10,
+   "name": "Tenant-A-srv",
+   "vni": 10010,
+   "gw": "192.168.10.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 30,
+   "name": "Tenant-B-usr",
+   "vni": 10020,
+   "gw": "192.168.30.1/24",
+   "vrf": "TENANT-B"
+  }
+ ],
+ "borders": 1,
+ "borderPrefix": "DCE-BGW-",
+ "macs": {
+  "s1": "0c:31:5f:6c:00:00",
+  "l1": "0c:1a:5b:86:00:00",
+  "l2": "0c:65:8c:0f:00:00",
+  "b1": "0c:b9:91:54:00:00"
+ },
+ "ports": {
+  "l1": [
+   {
+    "n": 10,
+    "vlan": 10,
+    "description": "srv",
+    "host_ip": "192.168.10.11/24"
+   }
+  ],
+  "l2": [
+   {
+    "n": 10,
+    "vlan": 30,
+    "description": "usr",
+    "host_ip": "192.168.30.11/24"
+   }
+  ]
+ }
+}

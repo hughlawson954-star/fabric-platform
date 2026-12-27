@@ -1,0 +1,12 @@
+# Host ports, from the fabric designer: switch -> list of access ports
+endpoints:
+  DCE-LEAF-01:
+    - port: Ethernet1/10
+      vlan: 10
+      description: srv
+      host_ip: 192.168.10.11/24
+  DCE-LEAF-02:
+    - port: Ethernet1/10
+      vlan: 30
+      description: usr
+      host_ip: 192.168.30.11/24
