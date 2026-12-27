@@ -24,3 +24,15 @@ all:
             DC3-LEAF-04:
               ansible_host: 10.50.99.84
               mac: "0c:0d:e6:1c:00:00"
+            DC3-LEAF-05:
+              ansible_host: 10.50.99.85
+              mac: "0c:26:75:dc:00:00"
+            DC3-LEAF-06:
+              ansible_host: 10.50.99.86
+              mac: "0c:df:fb:03:00:00"
+            DC3-LEAF-07:
+              ansible_host: 10.50.99.87
+              mac: "0c:24:dd:50:00:00"
+            DC3-LEAF-08:
+              ansible_host: 10.50.99.88
+              mac: "0c:48:96:4d:00:00"

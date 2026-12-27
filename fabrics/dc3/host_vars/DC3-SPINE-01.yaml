@@ -4,28 +4,52 @@ loopback0: 10.6.0.1/32
 bgp_asn: 65200
 p2p_links:
   - port: Ethernet1/1
-    ip: 10.11.0.0/31
+    ip: 10.1.0.0/31
     peer: DC3-LEAF-01
     peer_port: Ethernet1/1
-    peer_ip: 10.11.0.1
+    peer_ip: 10.1.0.1
     peer_asn: 65200
   - port: Ethernet1/2
-    ip: 10.11.0.2/31
+    ip: 10.1.0.2/31
     peer: DC3-LEAF-02
     peer_port: Ethernet1/1
-    peer_ip: 10.11.0.3
+    peer_ip: 10.1.0.3
     peer_asn: 65200
   - port: Ethernet1/3
-    ip: 10.11.0.4/31
+    ip: 10.1.0.4/31
     peer: DC3-LEAF-03
     peer_port: Ethernet1/1
-    peer_ip: 10.11.0.5
+    peer_ip: 10.1.0.5
     peer_asn: 65200
   - port: Ethernet1/4
-    ip: 10.11.0.6/31
+    ip: 10.1.0.6/31
     peer: DC3-LEAF-04
     peer_port: Ethernet1/1
-    peer_ip: 10.11.0.7
+    peer_ip: 10.1.0.7
+    peer_asn: 65200
+  - port: Ethernet1/5
+    ip: 10.1.0.8/31
+    peer: DC3-LEAF-05
+    peer_port: Ethernet1/1
+    peer_ip: 10.1.0.9
+    peer_asn: 65200
+  - port: Ethernet1/6
+    ip: 10.1.0.10/31
+    peer: DC3-LEAF-06
+    peer_port: Ethernet1/1
+    peer_ip: 10.1.0.11
+    peer_asn: 65200
+  - port: Ethernet1/7
+    ip: 10.1.0.12/31
+    peer: DC3-LEAF-07
+    peer_port: Ethernet1/1
+    peer_ip: 10.1.0.13
+    peer_asn: 65200
+  - port: Ethernet1/8
+    ip: 10.1.0.14/31
+    peer: DC3-LEAF-08
+    peer_port: Ethernet1/1
+    peer_ip: 10.1.0.15
     peer_asn: 65200
 evpn_peers:
   - name: DC3-LEAF-01
@@ -39,4 +63,16 @@ evpn_peers:
     asn: 65200
   - name: DC3-LEAF-04
     ip: 10.6.0.6
+    asn: 65200
+  - name: DC3-LEAF-05
+    ip: 10.6.0.7
+    asn: 65200
+  - name: DC3-LEAF-06
+    ip: 10.6.0.8
+    asn: 65200
+  - name: DC3-LEAF-07
+    ip: 10.6.0.9
+    asn: 65200
+  - name: DC3-LEAF-08
+    ip: 10.6.0.10
     asn: 65200

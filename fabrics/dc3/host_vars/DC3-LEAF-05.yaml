@@ -1,0 +1,25 @@
+role: leaf
+mgmt_ip: 10.50.99.85
+loopback0: 10.6.0.7/32
+loopback1: 10.6.1.5/32
+bgp_asn: 65200
+p2p_links:
+  - port: Ethernet1/1
+    ip: 10.1.0.9/31
+    peer: DC3-SPINE-01
+    peer_port: Ethernet1/5
+    peer_ip: 10.1.0.8
+    peer_asn: 65200
+  - port: Ethernet1/2
+    ip: 10.1.0.25/31
+    peer: DC3-SPINE-02
+    peer_port: Ethernet1/5
+    peer_ip: 10.1.0.24
+    peer_asn: 65200
+evpn_peers:
+  - name: DC3-SPINE-01
+    ip: 10.6.0.1
+    asn: 65200
+  - name: DC3-SPINE-02
+    ip: 10.6.0.2
+    asn: 65200
