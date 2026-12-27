@@ -1,0 +1,37 @@
+edge_role: firewall
+ansible_network_os: cisco.asa.asa
+ansible_become: false   # the ASA logs this user straight into enable mode (aaa authorization exec LOCAL auto-enable)
+bgp_asn: 65600
+inside_port: GigabitEthernet0/0
+outside_port: GigabitEthernet0/1
+outside:
+  mode: dhcp
+edge_links:
+  - dot1q: 201
+    vrf: TENANT-A
+    nameif: tenant-a
+    ip: 172.20.0.2
+    peer: DCE-BGW-01
+    peer_ip: 172.20.0.1
+    peer_asn: 65000
+    internet: true
+    allow: []
+    nets:
+      - {net: 192.168.10.0, mask: 255.255.255.0}
+    acl:
+      - access-list TENANT-A_IN extended deny ip any object-group NET-ALL-TENANTS
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A any
+  - dot1q: 202
+    vrf: TENANT-B
+    nameif: tenant-b
+    ip: 172.20.0.6
+    peer: DCE-BGW-01
+    peer_ip: 172.20.0.5
+    peer_asn: 65000
+    internet: true
+    allow: []
+    nets:
+      - {net: 192.168.30.0, mask: 255.255.255.0}
+    acl:
+      - access-list TENANT-B_IN extended deny ip any object-group NET-ALL-TENANTS
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B any

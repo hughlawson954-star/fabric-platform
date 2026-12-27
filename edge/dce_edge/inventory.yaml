@@ -1,0 +1,12 @@
+all:
+  children:
+    edge_dce_edge:
+      children:
+        edge_dce_edge_borders:
+          hosts:
+            DCE-BGW-01:
+              ansible_host: 10.50.99.43
+        edge_dce_edge_firewalls:
+          hosts:
+            FW-01:
+              ansible_host: 10.50.99.92
