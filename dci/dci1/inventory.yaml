@@ -1,0 +1,14 @@
+all:
+  children:
+    dci_dci1:
+      children:
+        dci_dci1_borders:
+          hosts:
+            DCA-BGW-01:
+              ansible_host: 10.50.99.163
+            DCB-BGW-01:
+              ansible_host: 10.50.99.183
+        dci_dci1_core:
+          hosts:
+            DCI-01:
+              ansible_host: 10.50.99.91

@@ -1,0 +1,10 @@
+dci_role: border
+bgp_asn: 65400
+dci_links:
+  - port: Ethernet1/2
+    dot1q: 101
+    vrf: TENANT-A
+    ip: 172.16.0.2
+    peer: DCI-01
+    peer_ip: 172.16.0.3
+    peer_asn: 65500

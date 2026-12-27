@@ -1,0 +1,19 @@
+{
+ "name": "DCI1",
+ "mode": "vrflite",
+ "mtu": 9216,
+ "fa": "dca",
+ "fb": "dcb",
+ "ba": "DCA-BGW-01",
+ "bb": "DCB-BGW-01",
+ "pa": "Ethernet1/2",
+ "pb": "Ethernet1/2",
+ "core": "DCI-01",
+ "mgmt": "10.50.99.91",
+ "asn": 65500,
+ "rid": "10.255.255.1",
+ "ca": "Ethernet1/1",
+ "cb": "Ethernet1/2",
+ "pool": "172.16.0.0/24",
+ "tag": 101
+}
