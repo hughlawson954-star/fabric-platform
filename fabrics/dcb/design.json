@@ -1,0 +1,53 @@
+{
+ "name": "DCB",
+ "ospf": "UNDERLAY",
+ "spines": 1,
+ "leaves": 2,
+ "spinePrefix": "DCB-SPINE-",
+ "leafPrefix": "DCB-LEAF-",
+ "underlay": "ospf",
+ "asn": 65400,
+ "leafAsn": 65501,
+ "mtu": 9216,
+ "agw": "0000.2222.3333",
+ "mgmt": "10.50.99.0/24",
+ "mSpine": 171,
+ "mLeaf": 181,
+ "lo0": "10.8.0.0/24",
+ "lo1": "10.8.1.0/24",
+ "p2p": "10.1.0.0/24",
+ "spinePort": 1,
+ "leafPort": 1,
+ "vrfs": [
+  {
+   "name": "TENANT-A",
+   "l3vni": 50000,
+   "l3vlan": 3000
+  }
+ ],
+ "nets": [
+  {
+   "vlan": 10,
+   "name": "USERS",
+   "vni": 10010,
+   "gw": "192.168.110.1/24",
+   "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 20,
+   "name": "SERVERS",
+   "vni": 10020,
+   "gw": "192.168.120.1/24",
+   "vrf": "TENANT-A"
+  }
+ ],
+ "borders": 1,
+ "borderPrefix": "DCB-BGW-",
+ "macs": {
+  "s1": "0c:2e:29:89:00:00",
+  "l1": "0c:c0:fc:b1:00:00",
+  "l2": "0c:ca:98:44:00:00",
+  "b1": "0c:66:91:37:00:00"
+ },
+ "ports": {}
+}

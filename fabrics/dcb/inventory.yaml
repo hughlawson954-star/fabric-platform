@@ -1,0 +1,20 @@
+all:
+  children:
+    fabric_dcb:
+      children:
+        fabric_dcb_spines:
+          hosts:
+            DCB-SPINE-01:
+              ansible_host: 10.50.99.171
+              mac: "0c:2e:29:89:00:00"
+        fabric_dcb_leaves:
+          hosts:
+            DCB-LEAF-01:
+              ansible_host: 10.50.99.181
+              mac: "0c:c0:fc:b1:00:00"
+            DCB-LEAF-02:
+              ansible_host: 10.50.99.182
+              mac: "0c:ca:98:44:00:00"
+            DCB-BGW-01:
+              ansible_host: 10.50.99.183
+              mac: "0c:66:91:37:00:00"
