@@ -5,3 +5,8 @@ endpoints:
       vlan: 10
       description: pc1 host test
       host_ip: 192.168.11.11/24
+  DCA-LEAF-02:
+    - port: Ethernet1/10
+      vlan: 30
+      description: tenantb-user
+      host_ip: 192.168.31.11/24
