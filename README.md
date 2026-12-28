@@ -1,11 +1,89 @@
 # Fabric automation platform
 
-Web-based design and deployment of a Cisco Nexus spine-leaf VXLAN EVPN fabric.
-The web interface produces data (YAML); Ansible deploys it.
+Design, build and operate Cisco Nexus 9000v VXLAN EVPN data centre fabrics from a browser, with the
+configuration generated from a design, deployed by Ansible and kept in Git. Built as a home lab in GNS3:
+two data centres joined by a DCI, and an internet edge with Cisco ASAv firewalls in active/standby.
 
-- web/        Fabric designer (Phase 1)
-- fabrics/    One folder per fabric design
-- templates/  Jinja2 templates
-- roles/      Ansible roles (Phase 2)
-- playbooks/  Deploy and validate playbooks (Phase 2)
-- backend/    API service (Phase 3)
+![Operations map: two data centres, the DCI and both firewall edges on one screen](docs/ops-map.png)
+
+## What it does
+
+| Part | What it does |
+| --- | --- |
+| **Fabric designer** (`web/index.html`) | Spine-leaf fabric from a few parameters (presets from Mini 1×2 to Pod 4×16): IP and cabling plans, tenants and VLANs, host ports, border switches, config preview, then the inventory and variables for Ansible |
+| **Fabric playbooks** | `day0` (POAP over dnsmasq), `underlay` (OSPF), `overlay` (BGP EVPN), `tcam`, `tenant` (L2/L3 VNIs, anycast gateway, ARP suppression), `validate` |
+| **DCI designer** (`web/dci.html`) | VRF-lite interconnect between two fabrics' border switches: one subinterface and one eBGP session per tenant VRF |
+| **Edge designer** (`web/edge.html`) | A firewall edge per site: ASAv subinterfaces per tenant, tenant-to-tenant policy, PAT to the internet, sites behind a DCI, primary or standby role, internet health check |
+| **API** (`api/main.py`) | FastAPI service: saves designs, runs playbooks with streamed output, commits to Git, registry, corporations, deletes a fabric, DCI or edge with everything that belongs to it |
+| **Operations** (`web/ops.html`, `api/monitor.py`) | Live state read over NX-API (switches) and Ansible (ASAv): switches, links, OSPF and BGP sessions, DC-to-DC and internet round trips, routing tables, firewall policy hit counts, NAT, which firewall each tenant is using, and an event log of every failover |
+
+### Active/standby firewalls across the DCI
+
+One firewall carries both sites; the other is a hot spare. The standby's border switch gives its own
+firewall's default route local preference 50 and prepends its AS path, so the primary's route always wins
+while it exists. Each firewall advertises its default route only while an SLA-tracked health check of its
+internet gateway succeeds. Losing either the primary firewall or its internet link moves both sites to the
+standby within seconds, and traffic returns to the primary on its own. Tested with repeated failovers in
+both directions.
+
+## Lab
+
+| Component | Version |
+| --- | --- |
+| Switches | Cisco Nexus 9000v 10.5(5) |
+| Firewalls | Cisco ASAv 9.24(1) |
+| Emulator | GNS3 2.2 (GNS3 VM on Proxmox, plus remote compute servers) |
+| Automation server | Ubuntu, Python 3, ansible-core 2.19+, `cisco.nxos`, `cisco.asa` (installed from GitHub), FastAPI, dnsmasq |
+
+## Repository layout
+
+```
+web/         designer, DCI and edge designers, registry, operations pages
+api/         main.py (designs, playbook runs, Git, registry), monitor.py (live status, event log)
+playbooks/   day0, underlay, overlay, tcam, tenant, validate, dci, dci_validate, edge, edge_validate
+templates/   Jinja2 templates for NX-OS and ASA configuration
+fabrics/     one folder per fabric, written by the designer (inventory, group_vars, host_vars)
+dci/         one folder per DCI
+edge/        one folder per edge
+corps/       corporations: named groups of sites shown together on the operations page
+```
+
+## Running it
+
+1. Two Python virtual environments on the automation server: one for Ansible (`cisco.nxos`, `cisco.asa`,
+   `ansible-pylibssh` or `paramiko`), one for the API (`fastapi`, `uvicorn`, `httpx`, `pyyaml`).
+2. Start the API from the repository folder:
+   ```bash
+   uvicorn api.main:app --host 0.0.0.0 --port 8000
+   ```
+   It serves the pages too: open `http://<server>:8000/` for the designer and `/ops.html` for operations.
+   In the lab it runs as a systemd service (`fabric-api`).
+3. Design a fabric, save it, then run the playbooks from the page, or by hand:
+   ```bash
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/day0.yaml -K
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/underlay.yaml
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/overlay.yaml
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/tcam.yaml
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/tenant.yaml
+   ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/validate.yaml
+   ```
+   Every playbook supports `--check` (dry run) and is idempotent: a repeat run reports no changes.
+4. DCIs and edges follow the same pattern: `playbooks/dci.yaml`, `playbooks/edge.yaml`, each with a
+   `_validate` playbook.
+
+Optional settings for the operations monitor: `FABRIC_WATCH_SECONDS` (background reads, default 30,
+0 turns them off), `FABRIC_EVENT_LOG` (event log file, default
+`~/.local/state/fabric-platform/events.jsonl`).
+
+## Credentials
+
+There are no passwords in this repository. Device logins are kept in Ansible Vault files, which are
+not published, and the API never sends credentials to the browser. To run it, create a
+`vault.yaml` per fabric, DCI and edge (`ansible-vault create`) with the variables that
+`connection.yaml` refers to.
+
+## Status
+
+Built and tested: fabric designer and playbooks, API, operations dashboard with overview map,
+corporations and event log, VRF-lite DCI, firewall edges with active/standby failover.
+Planned: faster failover (BFD or shorter BGP timers), EVPN Multi-Site, a stretched fabric, replacing a switch.
