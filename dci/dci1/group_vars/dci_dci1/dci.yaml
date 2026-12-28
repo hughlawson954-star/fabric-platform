@@ -7,3 +7,4 @@ dci:
   sites: [dca, dcb]
   vrfs:
     - TENANT-A
+    - TENANT-B

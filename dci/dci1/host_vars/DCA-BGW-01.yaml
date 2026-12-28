@@ -8,3 +8,10 @@ dci_links:
     peer: DCI-01
     peer_ip: 172.16.0.1
     peer_asn: 65500
+  - port: Ethernet1/2
+    dot1q: 102
+    vrf: TENANT-B
+    ip: 172.16.0.2
+    peer: DCI-01
+    peer_ip: 172.16.0.3
+    peer_asn: 65500

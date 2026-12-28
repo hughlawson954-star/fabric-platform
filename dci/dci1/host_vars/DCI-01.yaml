@@ -9,10 +9,24 @@ dci_links:
     peer: DCA-BGW-01
     peer_ip: 172.16.0.0
     peer_asn: 65300
+  - port: Ethernet1/1
+    dot1q: 102
+    vrf: TENANT-B
+    ip: 172.16.0.3
+    peer: DCA-BGW-01
+    peer_ip: 172.16.0.2
+    peer_asn: 65300
   - port: Ethernet1/2
     dot1q: 101
     vrf: TENANT-A
-    ip: 172.16.0.3
+    ip: 172.16.0.5
     peer: DCB-BGW-01
-    peer_ip: 172.16.0.2
+    peer_ip: 172.16.0.4
+    peer_asn: 65400
+  - port: Ethernet1/2
+    dot1q: 102
+    vrf: TENANT-B
+    ip: 172.16.0.7
+    peer: DCB-BGW-01
+    peer_ip: 172.16.0.6
     peer_asn: 65400
