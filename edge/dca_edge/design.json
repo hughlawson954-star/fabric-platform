@@ -16,14 +16,8 @@
  "mtu": 1500,
  "test_ip": "8.8.8.8",
  "internet": {},
- "allow": [
-  "TENANT-A|TENANT-B"
- ],
- "remote": {
-  "dcb": {
-   "internet": true,
-   "t2t": true
-  }
- },
- "role": "primary"
+ "allow": [],
+ "remote": {},
+ "role": "primary",
+ "track": "192.168.1.1"
 }
