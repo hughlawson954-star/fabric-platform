@@ -26,7 +26,38 @@ internet gateway succeeds. Losing either the primary firewall or its internet li
 standby within seconds, and traffic returns to the primary on its own. Tested with repeated failovers in
 both directions.
 
+## Screenshots
+
+**Fabric designer:** fabric size, naming, underlay and overlay, addressing and tenants. The plan, cabling,
+switch configs and Ansible files update as you type.
+
+![Fabric designer](docs/fabric-designer.png)
+
+**DCI designer:** joins two fabrics' border switches through a DCI switch, with a subinterface and an eBGP
+session per tenant on each link.
+
+![DCI designer](docs/dci-designer.png)
+
+**Edge designer:** a site's border switch to its ASAv firewall and the internet, with the firewall's role,
+internet health check, link addressing and tenant policy. The checks warn about anything that would stop
+failover from working.
+
+![Edge designer](docs/edge-designer.png)
+
+**Registry:** every fabric, DCI, edge and corporation on automation1, with a delete for each that removes
+everything that belongs to it.
+
+![Registry](docs/registry.png)
+
 ## Lab
+
+![GNS3 topology: DCA and DCB (1 spine, 2 leaves and a border gateway each), DCI-01 between them, a firewall per site to the internet, and the management network](docs/gns3-topology.png)
+
+Each data centre has one spine, two leaves and a border gateway (BGW). DCI-01 joins the two border
+gateways with VRF-lite. Each border gateway also connects to its site's ASAv firewall
+(DCA-BGFW-01 primary, DCB-BGFW-01 standby), and both firewalls reach the internet through the
+`WWW` switch. Red lines are the out-of-band management network (MGMT1 and MGMT2 to MGMTNET);
+PC1, PC2 and PC3 are test hosts in TENANT-A and TENANT-B.
 
 | Component | Version |
 | --- | --- |
