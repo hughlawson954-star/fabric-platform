@@ -1,5 +1,6 @@
 edge_role: border
 bgp_asn: 65300
+edge_standby: false   # standby: the firewall's default route gets local preference 50
 edge_links:
   - port: Ethernet1/3
     dot1q: 201

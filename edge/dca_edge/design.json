@@ -18,5 +18,12 @@
  "internet": {},
  "allow": [
   "TENANT-A|TENANT-B"
- ]
+ ],
+ "remote": {
+  "dcb": {
+   "internet": true,
+   "t2t": true
+  }
+ },
+ "role": "primary"
 }
