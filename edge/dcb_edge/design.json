@@ -3,9 +3,9 @@
  "fabric": "dcb",
  "border": "DCB-BGW-01",
  "bport": "Ethernet1/3",
- "fw": "FW-01",
+ "fw": "DCB-FW-01",
  "mgmt": "10.50.99.94",
- "fw_asn": 65600,
+ "fw_asn": 65610,
  "inside": "GigabitEthernet0/0",
  "outside": "GigabitEthernet0/1",
  "omode": "dhcp",
@@ -17,6 +17,11 @@
  "test_ip": "8.8.8.8",
  "internet": {},
  "allow": [],
- "remote": {},
- "role": "primary"
+ "remote": {
+  "dca": {
+   "internet": true,
+   "t2t": true
+  }
+ },
+ "role": "standby"
 }

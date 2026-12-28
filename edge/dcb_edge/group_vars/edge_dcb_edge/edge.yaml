@@ -6,4 +6,4 @@ edge:
   prefixlen: 30
   mask: 255.255.255.252
   test_ip: 8.8.8.8
-  role: primary
+  role: standby

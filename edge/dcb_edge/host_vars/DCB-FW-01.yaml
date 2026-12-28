@@ -1,7 +1,7 @@
 edge_role: firewall
 ansible_network_os: cisco.asa.asa
 ansible_become: false   # the ASA logs this user straight into enable mode (aaa authorization exec LOCAL auto-enable)
-bgp_asn: 65600
+bgp_asn: 65610
 inside_port: GigabitEthernet0/0
 outside_port: GigabitEthernet0/1
 outside:
@@ -19,9 +19,19 @@ edge_links:
     nets:
       - {net: 192.168.110.0, mask: 255.255.255.0}
       - {net: 192.168.120.0, mask: 255.255.255.0}
+    remote:   # sites behind a DCI that use this firewall
+      - site: DCA
+        group: NET-TENANT-A-DCA
+        internet: true
+        t2t: true
+        nets:
+          - {net: 192.168.11.0, mask: 255.255.255.0}
+          - {net: 192.168.21.0, mask: 255.255.255.0}
     acl:
       - access-list TENANT-A_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A any
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A-DCA any
+      - access-list TENANT-A_IN extended deny ip any any
   - dot1q: 202
     vrf: TENANT-B
     nameif: tenant-b
@@ -33,6 +43,15 @@ edge_links:
     allow: []
     nets:
       - {net: 192.168.130.0, mask: 255.255.255.0}
+    remote:   # sites behind a DCI that use this firewall
+      - site: DCA
+        group: NET-TENANT-B-DCA
+        internet: true
+        t2t: true
+        nets:
+          - {net: 192.168.31.0, mask: 255.255.255.0}
     acl:
       - access-list TENANT-B_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B any
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B-DCA any
+      - access-list TENANT-B_IN extended deny ip any any
