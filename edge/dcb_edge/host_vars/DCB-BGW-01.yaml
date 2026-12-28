@@ -5,18 +5,18 @@ edge_links:
   - port: Ethernet1/3
     dot1q: 201
     vrf: TENANT-A
-    ip: 172.20.0.1
+    ip: 172.20.1.1
     peer: DCB-FW-01
-    peer_ip: 172.20.0.2
+    peer_ip: 172.20.1.2
     peer_asn: 65610
     internet: true
     source: 192.168.110.1
   - port: Ethernet1/3
     dot1q: 202
     vrf: TENANT-B
-    ip: 172.20.0.5
+    ip: 172.20.1.5
     peer: DCB-FW-01
-    peer_ip: 172.20.0.6
+    peer_ip: 172.20.1.6
     peer_asn: 65610
     internet: true
     source: 192.168.130.1

@@ -10,12 +10,12 @@ edge_links:
   - dot1q: 201
     vrf: TENANT-A
     nameif: tenant-a
-    ip: 172.20.0.2
+    ip: 172.20.1.2
     peer: DCB-BGW-01
-    peer_ip: 172.20.0.1
+    peer_ip: 172.20.1.1
     peer_asn: 65400
     internet: true
-    allow: []
+    allow: [TENANT-B]
     nets:
       - {net: 192.168.110.0, mask: 255.255.255.0}
       - {net: 192.168.120.0, mask: 255.255.255.0}
@@ -28,6 +28,10 @@ edge_links:
           - {net: 192.168.11.0, mask: 255.255.255.0}
           - {net: 192.168.21.0, mask: 255.255.255.0}
     acl:
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A object-group NET-TENANT-B
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A object-group NET-TENANT-B-DCA
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A-DCA object-group NET-TENANT-B
+      - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A-DCA object-group NET-TENANT-B-DCA
       - access-list TENANT-A_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A any
       - access-list TENANT-A_IN extended permit ip object-group NET-TENANT-A-DCA any
@@ -35,12 +39,12 @@ edge_links:
   - dot1q: 202
     vrf: TENANT-B
     nameif: tenant-b
-    ip: 172.20.0.6
+    ip: 172.20.1.6
     peer: DCB-BGW-01
-    peer_ip: 172.20.0.5
+    peer_ip: 172.20.1.5
     peer_asn: 65400
     internet: true
-    allow: []
+    allow: [TENANT-A]
     nets:
       - {net: 192.168.130.0, mask: 255.255.255.0}
     remote:   # sites behind a DCI that use this firewall
@@ -51,6 +55,10 @@ edge_links:
         nets:
           - {net: 192.168.31.0, mask: 255.255.255.0}
     acl:
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B object-group NET-TENANT-A
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B object-group NET-TENANT-A-DCA
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B-DCA object-group NET-TENANT-A
+      - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B-DCA object-group NET-TENANT-A-DCA
       - access-list TENANT-B_IN extended deny ip any object-group NET-ALL-TENANTS
       - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B any
       - access-list TENANT-B_IN extended permit ip object-group NET-TENANT-B-DCA any

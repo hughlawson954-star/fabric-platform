@@ -11,12 +11,14 @@
  "omode": "dhcp",
  "oip": "",
  "ogw": "",
- "pool": "172.20.0.0/24",
+ "pool": "172.20.1.0/24",
  "tag": 201,
  "mtu": 1500,
  "test_ip": "8.8.8.8",
  "internet": {},
- "allow": [],
+ "allow": [
+  "TENANT-A|TENANT-B"
+ ],
  "remote": {
   "dca": {
    "internet": true,
