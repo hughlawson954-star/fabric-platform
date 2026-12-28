@@ -4,12 +4,23 @@
 ip prefix-list EDGE-DEFAULT seq 5 permit 0.0.0.0/0
 route-map EDGE-IN permit 10
   match ip address prefix-list EDGE-DEFAULT
+{# Active/standby: a standby edge's own default route is a backup (50), so the primary's default
+   arriving over the DCI (100) wins while it exists #}
+  set local-preference {{ 50 if edge_standby | default(false) else 100 }}
+{# ...and its AS path is made longer, so DCI-01 (which never sees local preference) also prefers
+   the primary's default: when the primary comes back, traffic returns to it by itself #}
+{% if edge_standby | default(false) %}
+  set as-path prepend last-as 3
+{% endif %}
 route-map EDGE-OUT deny 10
 {% for p in edge_links | map(attribute='port') | unique %}
 interface {{ p }}
   description EDGE to {{ edge_links[0].peer }}
-  no switchport
+{# Fabric ports on the N9Kv are routed by default, and 1500 is the default MTU: neither shows in the
+   running config, so they are not sent (a repeat run then reports "already matches") #}
+{% if edge.mtu | int != 1500 %}
   mtu {{ edge.mtu }}
+{% endif %}
   no shutdown
 {% endfor %}
 {% for l in edge_links %}

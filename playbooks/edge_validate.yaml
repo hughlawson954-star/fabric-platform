@@ -81,3 +81,16 @@
           - fw.stdout[2] is search('S\*\s+0\.0\.0\.0 0\.0\.0\.0') or fw.stdout[2] is search('Gateway of last resort is \d')
         success_msg: "Default route to the untrusted zone present"
         fail_msg: "No default route on the firewall: is the outside interface up and does the GNS3 NAT node give it a DHCP address?"
+
+    - name: Read the internet health check
+      cisco.asa.asa_command:
+        commands: show track 10
+      register: trk
+      when: track_ip | default('')
+
+    - name: The internet health check is up (otherwise this firewall withdraws its default route)
+      ansible.builtin.assert:
+        that: trk.stdout[0] is search('Reachability is Up')
+        success_msg: "Health check to {{ track_ip }}: up, the default route is advertised"
+        fail_msg: "Health check to {{ track_ip }}: DOWN, so this firewall does not advertise a default route. Is the outside link up and {{ track_ip }} reachable?"
+      when: track_ip | default('')

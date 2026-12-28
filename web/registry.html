@@ -35,6 +35,7 @@ td.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 #conflicts .ok{border-color:var(--ok);color:var(--ok)}
 .err{background:var(--claret);color:#fff;padding:10px 12px;border-radius:6px}
 .btn{min-height:40px;padding:6px 12px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
 .btn.danger{border-color:var(--bad);color:var(--bad)}.btn.danger.fill{background:var(--bad);color:#fff}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 #delbox{border:2px solid var(--bad);border-radius:10px;padding:14px 16px;margin-top:14px;background:var(--card)}
@@ -76,6 +77,24 @@ pre.cmd{background:var(--bg);border:1px solid var(--line);border-radius:6px;padd
  </div>
 </section>
 
+<section class="band" style="padding-top:0" id="corps">
+ <div class="wrap">
+  <h2>Corporations</h2>
+  <p class="muted" style="margin:0 0 10px">A corporation groups sites for the operations page. Its view shows the sites you tick, every DCI that joins two of them, and every edge (firewall and internet) built on one of them, and reads nothing else, so sites you are not running stay out of it. A site can be in more than one corporation. Nothing here changes a switch.</p>
+  <div class="scroll panel"><table id="corptab"></table></div>
+  <div class="panel" style="margin-top:14px" id="corpform">
+   <h3 style="margin-top:0" id="corphead">New corporation</h3>
+   <div style="display:flex;gap:14px;flex-wrap:wrap">
+    <label><span class="muted">Name (lower case, for files)</span><br><input id="cname" placeholder="corp-a" style="width:200px" autocomplete="off"></label>
+    <label><span class="muted">Title (shown in the operations dropdown)</span><br><input id="ctitle" placeholder="Corp A" style="width:280px" autocomplete="off"></label>
+   </div>
+   <fieldset style="border:0;padding:0;margin:14px 0 0"><legend class="muted">Sites</legend><div id="csites" style="display:flex;gap:8px 18px;flex-wrap:wrap;margin-top:6px"></div></fieldset>
+   <p id="cincl" class="muted" style="margin:10px 0"></p>
+   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn fill" id="csave">Save corporation</button><button type="button" class="btn" id="cnew">Clear</button><span id="cmsg" aria-live="polite"></span></div>
+  </div>
+ </div>
+</section>
+
 <section class="band" style="padding-top:0">
  <div class="wrap">
   <h2>Devices</h2>
@@ -97,7 +116,7 @@ function range(addrs){const v=addrs.filter(Boolean).map(ip2n).sort((a,b)=>a-b);r
 function pool(f,k,addrs){const d=f.design&&f.design[k];return d?esc(d):`<span class="muted">${esc(range(addrs))}</span>`}
 
 async function load(){
- try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();F=j.fabrics;D=j.dcis||[];E=j.edges||[];render()}
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();F=j.fabrics;D=j.dcis||[];E=j.edges||[];C=j.corps||[];render()}
  catch(e){$('error').textContent='Could not read the registry: '+e.message;$('error').hidden=false}
 }
 
@@ -140,8 +159,70 @@ function render(){
   +(D.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(title(g.fa))}-${esc(title(g.fb))} DCI</b><br><span class="muted">dci/${esc(x.name)}</span></td><td>${esc(title(g.fa))} and ${esc(title(g.fb))}</td><td>${esc(g.mode||'-')}</td><td>${esc(g.core||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.asn||'-')}</td><td><button type="button" class="btn danger" data-del="dci/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="7" class="muted">No DCIs.</td></tr>')+'</tbody>';
  $('edgetab').innerHTML='<thead><tr><th>Edge</th><th>Fabric</th><th>Border</th><th>Firewall</th><th>Link pool</th><th>Firewall AS</th><th>Outside</th><th></th></tr></thead><tbody>'
   +(E.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(g.name||x.name)}</b><br><span class="muted">edge/${esc(x.name)}</span></td><td>${esc(title(g.fabric))}</td><td>${esc(g.border||'-')} ${esc(g.bport||'')}</td><td>${esc(g.fw||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.fw_asn||'-')}</td><td>${g.omode==='static'?esc(g.oip):'DHCP (GNS3 NAT)'}</td><td><button type="button" class="btn danger" data-del="edge/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No edges.</td></tr>')+'</tbody>';
+ corps();
  devices();
 }
+// ---------- Corporations ----------
+let C=[],CEDIT=null;
+function corpIncludes(sites){
+ const t=n=>(F.find(f=>f.name===n)||{}).title||n,set=new Set(sites);
+ const d=D.filter(x=>x.design&&set.has(x.design.fa)&&set.has(x.design.fb)).map(x=>`${t(x.design.fa)}-${t(x.design.fb)} DCI`);
+ const e=E.filter(x=>x.design&&set.has(x.design.fabric)).map(x=>`${t(x.design.fabric)} edge (${x.design.fw||'firewall'})`);
+ return [...d,...e];
+}
+function corps(){
+ const t=n=>(F.find(f=>f.name===n)||{}).title;
+ $('corptab').innerHTML='<thead><tr><th>Corporation</th><th>Sites</th><th>Also shows</th><th></th></tr></thead><tbody>'
+  +(C.map(c=>`<tr><td><b>${esc(c.title)}</b><br><span class="muted">corps/${esc(c.name)}.yaml</span></td>`
+   +`<td>${c.fabrics.map(n=>t(n)?esc(t(n)):`<span class="bad2">${esc(n)} (deleted)</span>`).join(', ')}</td>`
+   +`<td>${corpIncludes(c.fabrics).map(esc).join(', ')||'<span class="muted">no DCI or edge</span>'}</td>`
+   +`<td style="white-space:nowrap"><a class="btn" href="/ops.html?fabric=corp:${encodeURIComponent(c.name)}" style="display:inline-flex;align-items:center;text-decoration:none">Open</a> <button type="button" class="btn" data-cedit="${esc(c.name)}">Edit</button> <button type="button" class="btn danger" data-cdel="${esc(c.name)}">Delete</button></td></tr>`).join('')
+   ||'<tr><td colspan="4" class="muted">No corporations yet. Make one below, for example DCA and DCB as one, DCE as another.</td></tr>')+'</tbody>';
+ const keep=new Set([...document.querySelectorAll('#csites input:checked')].map(x=>x.value));
+ $('csites').innerHTML=F.map(f=>`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" value="${esc(f.name)}" style="width:auto;min-height:0"${keep.has(f.name)?' checked':''}> ${esc(f.title)}</label>`).join('')||'<span class="muted">No fabrics.</span>';
+ corpPreview();
+}
+function corpPreview(){
+ const s=[...document.querySelectorAll('#csites input:checked')].map(x=>x.value),inc=corpIncludes(s);
+ $('cincl').textContent=s.length?(inc.length?'The view will also show: '+inc.join(', ')+'.':'No DCI or edge joins these sites, so the view shows the sites only.'):'Tick the sites this corporation runs.';
+}
+function corpEdit(name){
+ const c=C.find(x=>x.name===name);CEDIT=c?c.name:null;
+ $('cname').value=c?c.name:'';$('cname').disabled=!!c;$('ctitle').value=c?c.title:'';
+ document.querySelectorAll('#csites input').forEach(x=>x.checked=!!c&&c.fabrics.includes(x.value));
+ $('corphead').textContent=c?`Edit ${c.title}`:'New corporation';$('cmsg').textContent='';corpPreview();
+ if(c)$('corpform').scrollIntoView({block:'nearest'});
+}
+async function corpSave(){
+ const name=$('cname').value.trim().toLowerCase(),title=$('ctitle').value.trim(),fabrics=[...document.querySelectorAll('#csites input:checked')].map(x=>x.value);
+ const msg=$('cmsg');
+ if(!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)){msg.innerHTML='<span class="bad2">Name: 1-40 lower-case letters, digits, - or _</span>';return}
+ if(!CEDIT&&C.some(c=>c.name===name)){msg.innerHTML=`<span class="bad2">${esc(name)} already exists: use Edit</span>`;return}
+ if(!title){msg.innerHTML='<span class="bad2">Give it a title</span>';return}
+ if(!fabrics.length){msg.innerHTML='<span class="bad2">Tick at least one site</span>';return}
+ $('csave').disabled=true;msg.textContent='Saving...';
+ try{
+  const r=await fetch('/api/corps/'+encodeURIComponent(name),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,fabrics})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||'HTTP '+r.status);
+  msg.innerHTML=`Saved${j.commit?` and committed (${esc(j.commit.split(' ')[0])})`:j.commit_error?`, but not committed: <span class="bad2">${esc(j.commit_error)}</span>`:' (no change)'}. <a href="/ops.html?fabric=corp:${encodeURIComponent(name)}">Open it on the operations page</a>`;
+  CEDIT=name;$('cname').disabled=true;$('corphead').textContent=`Edit ${title}`;
+  await load();
+ }catch(e){msg.innerHTML=`<span class="bad2">${esc(e.message)}</span>`}
+ finally{$('csave').disabled=false}
+}
+let CDEL=null;
+async function corpDelete(b){
+ const name=b.dataset.cdel;
+ if(CDEL!==name){CDEL=name;b.textContent='Click again to delete';b.classList.add('fill');setTimeout(()=>{if(CDEL===name){CDEL=null;b.textContent='Delete';b.classList.remove('fill')}},4000);return}
+ CDEL=null;b.disabled=true;
+ try{const r=await fetch('/api/corps/'+encodeURIComponent(name),{method:'DELETE'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||'HTTP '+r.status);
+  if(CEDIT===name)corpEdit(null);await load();$('cmsg').textContent=`Deleted ${name}. The sites, DCIs and edges are not touched.`}
+ catch(e){$('cmsg').innerHTML=`<span class="bad2">${esc(e.message)}</span>`;b.disabled=false}
+}
+document.addEventListener('click',e=>{const a=e.target.closest('[data-cedit]');if(a)corpEdit(a.dataset.cedit);const d=e.target.closest('[data-cdel]');if(d)corpDelete(d)});
+$('csites').addEventListener('change',corpPreview);
+$('csave').addEventListener('click',corpSave);
+$('cnew').addEventListener('click',()=>corpEdit(null));
 
 function devices(){
  const q=$('filter').value.trim().toLowerCase();

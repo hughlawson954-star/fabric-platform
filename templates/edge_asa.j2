@@ -2,9 +2,23 @@
    tenant subnets, access lists between tenants and to the internet, PAT, and eBGP that sends each tenant
    a default route. #}
 same-security-traffic permit inter-interface
+{# Internet health check: SLA 10 pings the target from the outside interface; track 10 follows it.
+   The default route to the untrusted zone depends on the track, and BGP advertises the default
+   only while that route exists, so a firewall that loses the internet withdraws it (failover). #}
+{% if track_ip | default('') %}
+sla monitor 10
+ type echo protocol ipIcmpEcho {{ track_ip }} interface outside
+ frequency 5
+ timeout 2000
+sla monitor schedule 10 life forever start-time now
+track 10 rtr 10 reachability
+{% endif %}
 interface {{ inside_port }}
  description Fabric {{ edge.fabric }} border
+{# "no shutdown" is not shown in an ASA running config, so it is sent only to a port that is shut #}
+{% if inside_port in fw_shut | default([inside_port]) %}
  no shutdown
+{% endif %}
 {% for l in edge_links %}
 interface {{ inside_port }}.{{ l.dot1q }}
  description {{ l.vrf }} to {{ l.peer }}
@@ -18,13 +32,18 @@ interface {{ outside_port }}
  nameif outside
  security-level 0
 {% if outside.mode == 'dhcp' %}
+{% if track_ip | default('') %}
+ dhcp client route track 10
+{% endif %}
  ip address dhcp setroute
 {% else %}
  ip address {{ outside.ip }} {{ outside.mask }}
 {% endif %}
+{% if outside_port in fw_shut | default([outside_port]) %}
  no shutdown
+{% endif %}
 {% if outside.mode != 'dhcp' %}
-route outside 0.0.0.0 0.0.0.0 {{ outside.gateway }} 1
+route outside 0.0.0.0 0.0.0.0 {{ outside.gateway }} 1{{ ' track 10' if track_ip | default('') else '' }}
 {% endif %}
 {% for l in edge_links %}
 object-group network NET-{{ l.vrf }}
@@ -32,18 +51,38 @@ object-group network NET-{{ l.vrf }}
  network-object {{ n.net }} {{ n.mask }}
 {% endfor %}
 {% endfor %}
+{# Sites behind a DCI: each site's subnets of this tenant in their own group, so their policy can differ #}
+{% for l in edge_links %}
+{% for r in l.remote | default([]) %}
+object-group network {{ r.group }}
+{% for n in r.nets %}
+ network-object {{ n.net }} {{ n.mask }}
+{% endfor %}
+{% endfor %}
+{% endfor %}
 object-group network NET-ALL-TENANTS
 {% for l in edge_links %}
  group-object NET-{{ l.vrf }}
+{% for r in l.remote | default([]) %}
+ group-object {{ r.group }}
+{% endfor %}
 {% endfor %}
 {% for l in edge_links %}
 {% for n in l.nets %}
 route {{ l.nameif }} {{ n.net }} {{ n.mask }} {{ l.peer_ip }} 1
 {% endfor %}
+{% for r in l.remote | default([]) %}
+{% for n in r.nets %}
+route {{ l.nameif }} {{ n.net }} {{ n.mask }} {{ l.peer_ip }} 1
+{% endfor %}
+{% endfor %}
 {% endfor %}
 {# Access lists are written by their own task in edge.yaml (whole list at once, so the order is right) #}
 {% for l in edge_links if l.internet %}
 nat ({{ l.nameif }},outside) after-auto source dynamic NET-{{ l.vrf }} interface
+{% for r in l.remote | default([]) if r.internet %}
+nat ({{ l.nameif }},outside) after-auto source dynamic {{ r.group }} interface
+{% endfor %}
 {% endfor %}
 {# Traceroute through the firewall: only the two ICMP error types a trace needs may come in from outside #}
 access-list OUTSIDE_IN extended permit icmp any any time-exceeded
@@ -56,8 +95,19 @@ router bgp {{ bgp_asn }}
   neighbor {{ l.peer_ip }} remote-as {{ l.peer_asn }}
   neighbor {{ l.peer_ip }} description {{ l.peer }} {{ l.vrf }}
   neighbor {{ l.peer_ip }} activate
+{% if track_ip | default('') %}
+{# the default is advertised by the network statement below; remove an older unconditional one #}
+{% if ('neighbor ' ~ l.peer_ip ~ ' default-originate') in fw_bgp_run | default('') %}
+  no neighbor {{ l.peer_ip }} default-originate
+{% endif %}
+{% else %}
   neighbor {{ l.peer_ip }} default-originate
+{% endif %}
 {% endfor %}
+{% if track_ip | default('') %}
+{# the ASA stores "network 0.0.0.0 mask 0.0.0.0" as "network 0.0.0.0": send it that way so re-runs match #}
+  network 0.0.0.0
+{% endif %}
 policy-map global_policy
  class inspection_default
   inspect icmp

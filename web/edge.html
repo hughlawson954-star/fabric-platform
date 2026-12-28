@@ -102,11 +102,13 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:8px;paddin
      <label><span>Name</span><input id="fw" data-k="fw"></label>
      <label><span>Management IP</span><input id="mgmt" data-k="mgmt"></label>
      <label><span>BGP AS</span><input id="fw_asn" data-k="fw_asn" type="number"></label>
+     <label><span>Role</span><select id="role" data-k="role"><option value="primary">Primary: carries the traffic</option><option value="standby">Standby: backup for a primary across a DCI</option></select></label>
      <label><span>Inside port (to the fabric)</span><input id="inside" data-k="inside"></label>
      <label><span>Outside port (untrusted)</span><input id="outside" data-k="outside"></label>
      <label><span>Outside address</span><select id="omode" data-k="omode"><option value="dhcp">DHCP from GNS3 NAT</option><option value="static">Static</option></select></label>
      <label class="ostatic"><span>Outside IP/prefix</span><input id="oip" data-k="oip" placeholder="203.0.113.2/24"></label>
      <label class="ostatic"><span>Outside gateway</span><input id="ogw" data-k="ogw"></label>
+     <label><span>Internet health check (ping from outside)</span><input id="track" data-k="track" placeholder="192.168.1.1 (the outside gateway)"></label>
     </div>
    </fieldset>
    <fieldset>
@@ -134,6 +136,9 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:8px;paddin
   <div class="scroll"><table id="poltab"></table></div>
   <h3>Between tenants</h3>
   <div class="scroll"><table id="mattab" class="matrix"></table></div>
+  <h3>Sites behind a DCI</h3>
+  <p class="muted" style="margin:0 0 10px">Sites joined to this fabric by a DCI already get the firewall's default route over the DCI. Choose whether this firewall serves them. <b>Internet</b>: the site's tenants may go out (with PAT), for tenants allowed to the internet above. <b>Tenant to tenant</b>: the site's tenants follow the "Between tenants" table, to and from this fabric and each other. Their subnets get their own object groups (NET-&lt;tenant&gt;-&lt;site&gt;), so the site's policy can differ from this fabric's. Nothing changes on the site's switches.</p>
+  <div class="scroll"><table id="remtab"></table></div>
  </div>
 </section>
 
@@ -212,7 +217,7 @@ const asaPort=p=>/^(GigabitEthernet|TenGigabitEthernet)\d+\/\d+$/.test(String(p|
 const NUM=['fw_asn','tag','mtu'];
 let REG=null,DCIS=[],EDGES=[],S,M,API=false,SAVED=false,RUN=false;
 
-const def=()=>({name:'EDGE1',fabric:'',border:'',bport:'',fw:'FW-01',mgmt:'',fw_asn:65600,inside:'GigabitEthernet0/0',outside:'GigabitEthernet0/1',omode:'dhcp',oip:'',ogw:'',pool:'172.20.0.0/24',tag:201,mtu:1500,test_ip:'8.8.8.8',internet:{},allow:[]});
+const def=()=>({name:'EDGE1',fabric:'',border:'',bport:'',fw:'FW-01',mgmt:'',fw_asn:65600,inside:'GigabitEthernet0/0',outside:'GigabitEthernet0/1',omode:'dhcp',oip:'',ogw:'',pool:'172.20.0.0/24',tag:201,mtu:1500,test_ip:'8.8.8.8',internet:{},allow:[],remote:{},role:'primary',track:''});
 const fab=n=>(REG||[]).find(f=>f.name===n);
 const borders=f=>(f&&f.switches||[]).filter(x=>x.border);
 // Ports a DCI already uses on a border switch
@@ -251,6 +256,7 @@ function model(){
  if(!asaPort(s.inside)){err.push('Inside port should look like GigabitEthernet0/0.');bad.push('inside')}
  if(!asaPort(s.outside)){err.push('Outside port should look like GigabitEthernet0/1.');bad.push('outside')}
  if(s.inside===s.outside){err.push('Inside and outside must be different ports.');bad.push('inside','outside')}
+ if(s.track&&!isIp(s.track)){err.push('Internet health check should be an IP address, such as the outside gateway.');bad.push('track')}
  if(s.omode==='static'){
   const o=cidr(s.oip);if(!o){err.push('Outside IP/prefix should look like 203.0.113.2/24.');bad.push('oip')}
   if(!isIp(s.ogw)){err.push('Outside gateway is not a valid address.');bad.push('ogw')}
@@ -274,48 +280,101 @@ function model(){
   for(const t of tenants)for(const n of t.nets){const c=cidr(n.cidr);if(c.base<pool.base+pool.size&&pool.base<c.base+c.size){err.push(`Link pool ${s.pool} overlaps ${t.vrf} subnet ${n.cidr}.`);bad.push('pool')}}
   const nlist=new Set(links.map(l=>l.nameif));if(nlist.size<links.length)err.push('Two tenant names give the same firewall interface name; rename one tenant.');
  }
+ // Active/standby across a DCI
+ const peersEdges=EDGES.filter(e=>e.name!==slug(s.name)&&e.design);
+ const joined=F?DCIS.map(x=>x.design||{}).flatMap(g=>g.fa===F.name?[g.fb]:g.fb===F.name?[g.fa]:[]):[];
+ const across=peersEdges.filter(e=>joined.includes(e.design.fabric));
+ if(across.length&&!s.track)warn.push('No internet health check: if this firewall loses its internet link it keeps advertising its default route, so traffic does not fail over. Enter the outside gateway (such as 192.168.1.1).');
+ if(s.role==='standby'){
+  const prim=across.filter(e=>(e.design.role||'primary')==='primary');
+  if(!prim.length)warn.push('Standby, but no primary edge on a site joined by a DCI: this firewall will carry the traffic anyway.');
+  for(const e of prim){const mine=(e.design.remote||{})[F.name]||{};if(!(mine.internet||mine.t2t))warn.push(`Primary edge ${e.design.name} does not serve ${F.title} (its "Sites behind a DCI"): while it is active, ${F.title}'s traffic reaching it is dropped.`)}
+  const other=joined.filter(n=>!(s.remote[n]&&(s.remote[n].internet||s.remote[n].t2t)));
+  if(other.length)warn.push(`A standby must also serve the other site, for when it takes over: tick ${other.map(n=>(fab(n)||{}).title||n).join(', ')} under "Sites behind a DCI".`);
+ }else if(across.some(e=>(e.design.role||'primary')==='primary'))warn.push(`${across.filter(e=>(e.design.role||'primary')==='primary').map(e=>e.design.name).join(', ')} across the DCI is also primary: two firewalls would carry traffic, and connections between the sites can break (each firewall sees only one direction). Make one of them standby.`);
+ for(const e of peersEdges){if(e.design.fw===s.fw)warn.push(`Edge ${e.design.name} also has a firewall named ${s.fw}; give each firewall its own name so the operations page can tell them apart.`);
+  if(across.includes(e)&&+e.design.fw_asn===+s.fw_asn)warn.push(`${e.design.fw} across the DCI uses the same BGP AS ${s.fw_asn}; a different AS (such as ${+s.fw_asn+10}) keeps the AS paths clear.`)}
  if(F&&!F.has_credentials)warn.push(`${F.title} has no switch login on automation1; the edge copies it from the fabric.`);
+ // Sites behind a DCI: the other fabric of every DCI that joins this one
+ const sites=[];
+ if(F)for(const x of DCIS){const g=x.design||{};const other=g.fa===F.name?g.fb:g.fb===F.name?g.fa:null;if(!other||other===F.name)continue;
+  const O=fab(other);if(!O||sites.find(z=>z.name===other))continue;
+  const opt=s.remote[other]||{},code=String(O.title||other).toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const carried=(g.vrfs&&g.vrfs.length)?g.vrfs:(O.vrfs||[]).map(v=>v.name).filter(v=>vrfs.includes(v));
+  const ten=(O.vrfs||[]).map(v=>v.name).filter(v=>links.find(l=>l.vrf===v)&&carried.includes(v)).map(v=>({vrf:v,nets:(O.networks||[]).filter(n=>n.vrf===v&&cidr(n.gateway)).map(n=>{const c=cidr(n.gateway);return{vlan:n.vlan,net:n2ip(c.base),mask:mask(c.len),cidr:n2ip(c.base)+'/'+c.len}})})).filter(t=>t.nets.length);
+  // a site with its own edge is fine when one is primary and the other standby (active/standby)
+  const own=EDGES.find(e=>(e.design||{}).fabric===other&&((e.design.role||'primary')===(s.role||'primary')));
+  sites.push({name:other,title:O.title||other,code,dci:x.name,internet:!!opt.internet,t2t:!!opt.t2t,tenants:ten,own:own&&own.name});
+ }
+ for(const z of sites){
+  if(!(z.internet||z.t2t))continue;
+  if(!z.tenants.length){warn.push(`${z.title} shares no routed tenant with this edge; nothing to serve.`);continue}
+  if(z.own)warn.push(`${z.title} has its own edge (${z.own}); its default route may not come here. Serve it from one firewall only.`);
+  for(const t of z.tenants){const l=links.find(k=>k.vrf===t.vrf);l.remote=l.remote||[];
+   l.remote.push({site:z.title,code:z.code,group:`NET-${t.vrf}-${z.code}`,internet:z.internet,t2t:z.t2t,nets:t.nets});
+   for(const n of t.nets){
+    const c=cidr(n.cidr);if(pool&&c.base<pool.base+pool.size&&pool.base<c.base+c.size){err.push(`Link pool ${s.pool} overlaps ${z.title} ${t.vrf} subnet ${n.cidr}.`);bad.push('pool')}
+    if(tenants.some(u=>u.nets.some(q=>{const d=cidr(q.cidr);return d.base<c.base+c.size&&c.base<d.base+d.size})))err.push(`${z.title} ${t.vrf} subnet ${n.cidr} overlaps a subnet of ${F.title}; the firewall cannot tell them apart.`);
+   }}
+  if(z.internet&&!z.tenants.some(t=>(links.find(k=>k.vrf===t.vrf)||{}).internet))warn.push(`${z.title}: none of its tenants is allowed to the internet above, so it gets none.`);
+ }
  if(!links.some(l=>l.internet))warn.push('No tenant may reach the internet.');
- return{err,warn,bad,F,B,tenants,links};
+ return{err,warn,bad,F,B,tenants,links,sites};
 }
 
 // ---------- configs and files (the same lines as templates/edge_border.j2 and edge_asa.j2) ----------
 function cfgBorder(m){
- const s=S,L=['ip prefix-list EDGE-DEFAULT seq 5 permit 0.0.0.0/0','route-map EDGE-IN permit 10','  match ip address prefix-list EDGE-DEFAULT','route-map EDGE-OUT deny 10',
-  `interface ${s.bport}`,`  description EDGE to ${s.fw}`,'  no switchport',`  mtu ${s.mtu}`,'  no shutdown'];
+ const s=S,L=['ip prefix-list EDGE-DEFAULT seq 5 permit 0.0.0.0/0','route-map EDGE-IN permit 10','  match ip address prefix-list EDGE-DEFAULT',`  set local-preference ${s.role==='standby'?50:100}`,...(s.role==='standby'?['  set as-path prepend last-as 3']:[]),'route-map EDGE-OUT deny 10',
+  `interface ${s.bport}`,`  description EDGE to ${s.fw}`,...(+s.mtu!==1500?[`  mtu ${s.mtu}`]:[]),'  no shutdown'];
  m.links.forEach(l=>L.push(`interface ${s.bport}.${l.dot1q}`,`  description ${l.vrf} to ${s.fw}`,`  encapsulation dot1q ${l.dot1q}`,`  vrf member ${l.vrf}`,`  ip address ${l.bip}/30`,'  no shutdown'));
  L.push(`router bgp ${m.B.bgp_asn}`);
  m.links.forEach(l=>L.push(`  vrf ${l.vrf}`,'    address-family ipv4 unicast',`    neighbor ${l.fip}`,`      remote-as ${s.fw_asn}`,`      description ${s.fw} EDGE`,'      address-family ipv4 unicast','        route-map EDGE-IN in','        route-map EDGE-OUT out'));
  return L.join('\n');
 }
 // A tenant's access list, in order: allowed tenants, deny the other tenants, then the internet (or deny)
-const acl=l=>[...l.allow.map(t=>`access-list ${l.vrf}_IN extended permit ip object-group NET-${l.vrf} object-group NET-${t}`),`access-list ${l.vrf}_IN extended deny ip any object-group NET-ALL-TENANTS`,l.internet?`access-list ${l.vrf}_IN extended permit ip object-group NET-${l.vrf} any`:`access-list ${l.vrf}_IN extended deny ip any any`];
+// With sites behind a DCI: a site with "tenant to tenant" adds its groups to both ends of every allowed pair,
+// and a site with "internet" gets its own permit; a final deny then drops the rest.
+const acl=(l,links)=>{
+ const A=`access-list ${l.vrf}_IN extended`,R=l.remote||[];
+ const src=['NET-'+l.vrf,...R.filter(r=>r.t2t).map(r=>r.group)];
+ const dst=t=>{const o=(links||[]).find(k=>k.vrf===t)||{};return ['NET-'+t,...(o.remote||[]).filter(r=>r.t2t).map(r=>r.group)]};
+ const out=l.allow.flatMap(t=>src.flatMap(a=>dst(t).map(b=>`${A} permit ip object-group ${a} object-group ${b}`)));
+ out.push(`${A} deny ip any object-group NET-ALL-TENANTS`);
+ if(l.internet){out.push(`${A} permit ip object-group NET-${l.vrf} any`);R.filter(r=>r.internet).forEach(r=>out.push(`${A} permit ip object-group ${r.group} any`));if(R.length)out.push(`${A} deny ip any any`)}
+ else out.push(`${A} deny ip any any`);
+ return out;
+};
 function cfgAsa(m){
  const s=S,L=['same-security-traffic permit inter-interface',`interface ${s.inside}`,` description Fabric ${m.F.name} border`,' no shutdown'];
  m.links.forEach(l=>L.push(`interface ${s.inside}.${l.dot1q}`,` description ${l.vrf} to ${m.B.name}`,` vlan ${l.dot1q}`,` nameif ${l.nameif}`,' security-level 50',` ip address ${l.fip} 255.255.255.252`));
  const o=cidr(s.oip);
- L.push(`interface ${s.outside}`,' description Untrusted zone',' nameif outside',' security-level 0',s.omode==='dhcp'?' ip address dhcp setroute':` ip address ${o?o.ip:'?'} ${o?mask(o.len):'?'}`,' no shutdown');
- if(s.omode!=='dhcp')L.push(`route outside 0.0.0.0 0.0.0.0 ${s.ogw} 1`);
+ if(s.track)L.push('sla monitor 10',` type echo protocol ipIcmpEcho ${s.track} interface outside`,' frequency 5',' timeout 2000','sla monitor schedule 10 life forever start-time now','track 10 rtr 10 reachability');
+ L.push(`interface ${s.outside}`,' description Untrusted zone',' nameif outside',' security-level 0',...(s.omode==='dhcp'&&s.track?[' dhcp client route track 10']:[]),s.omode==='dhcp'?' ip address dhcp setroute':` ip address ${o?o.ip:'?'} ${o?mask(o.len):'?'}`,' no shutdown');
+ if(s.omode!=='dhcp')L.push(`route outside 0.0.0.0 0.0.0.0 ${s.ogw} 1${s.track?' track 10':''}`);
  m.links.forEach(l=>{L.push(`object-group network NET-${l.vrf}`);l.nets.forEach(n=>L.push(` network-object ${n.net} ${n.mask}`))});
- L.push('object-group network NET-ALL-TENANTS',...m.links.map(l=>` group-object NET-${l.vrf}`));
- m.links.forEach(l=>l.nets.forEach(n=>L.push(`route ${l.nameif} ${n.net} ${n.mask} ${l.bip} 1`)));
- m.links.filter(l=>l.internet).forEach(l=>L.push(`nat (${l.nameif},outside) after-auto source dynamic NET-${l.vrf} interface`));
+ m.links.forEach(l=>(l.remote||[]).forEach(r=>{L.push(`object-group network ${r.group}`);r.nets.forEach(n=>L.push(` network-object ${n.net} ${n.mask}`))}));
+ L.push('object-group network NET-ALL-TENANTS',...m.links.flatMap(l=>[` group-object NET-${l.vrf}`,...(l.remote||[]).map(r=>` group-object ${r.group}`)]));
+ m.links.forEach(l=>[...l.nets,...(l.remote||[]).flatMap(r=>r.nets)].forEach(n=>L.push(`route ${l.nameif} ${n.net} ${n.mask} ${l.bip} 1`)));
+ m.links.filter(l=>l.internet).forEach(l=>{L.push(`nat (${l.nameif},outside) after-auto source dynamic NET-${l.vrf} interface`);(l.remote||[]).filter(r=>r.internet).forEach(r=>L.push(`nat (${l.nameif},outside) after-auto source dynamic ${r.group} interface`))});
  L.push('access-list OUTSIDE_IN extended permit icmp any any time-exceeded','access-list OUTSIDE_IN extended permit icmp any any unreachable','access-group OUTSIDE_IN in interface outside');
  L.push(`router bgp ${s.fw_asn}`,' bgp log-neighbor-changes',' address-family ipv4 unicast');
- m.links.forEach(l=>L.push(`  neighbor ${l.bip} remote-as ${m.B.bgp_asn}`,`  neighbor ${l.bip} description ${m.B.name} ${l.vrf}`,`  neighbor ${l.bip} activate`,`  neighbor ${l.bip} default-originate`));
+ m.links.forEach(l=>L.push(`  neighbor ${l.bip} remote-as ${m.B.bgp_asn}`,`  neighbor ${l.bip} description ${m.B.name} ${l.vrf}`,`  neighbor ${l.bip} activate`,...(s.track?[]:[`  neighbor ${l.bip} default-originate`])));
+ if(s.track)L.push('  network 0.0.0.0   ! the default, advertised only while the health check keeps it in the routing table');
  L.push('policy-map global_policy',' class inspection_default','  inspect icmp','  inspect icmp error');
  L.push('','! Access lists: compared as a whole and rewritten when they differ (clear, lines, access-group)');
- m.links.forEach(l=>L.push(...acl(l),`access-group ${l.vrf}_IN in interface ${l.nameif}`));
+ m.links.forEach(l=>L.push(...acl(l,m.links),`access-group ${l.vrf}_IN in interface ${l.nameif}`));
  return L.join('\n');
 }
 function files(m){
  const s=S,g='edge_'+slug(s.name),o=cidr(s.oip);
  const inv=['all:','  children:',`    ${g}:`,'      children:',`        ${g}_borders:`,'          hosts:',`            ${m.B.name}:`,`              ansible_host: ${m.B.mgmt}`,`        ${g}_firewalls:`,'          hosts:',`            ${s.fw}:`,`              ansible_host: ${s.mgmt}`];
- const gv=[`# Edge ${s.name} - generated by the edge designer`,'edge:',`  name: ${s.name}`,`  fabric: ${m.F.name}`,`  mtu: ${s.mtu}`,'  prefixlen: 30','  mask: 255.255.255.252',`  test_ip: ${s.test_ip}`];
+ const gv=[`# Edge ${s.name} - generated by the edge designer`,'edge:',`  name: ${s.name}`,`  fabric: ${m.F.name}`,`  mtu: ${s.mtu}`,'  prefixlen: 30','  mask: 255.255.255.252',`  test_ip: ${s.test_ip}`,`  role: ${s.role||'primary'}`];
  const fm={'inventory.yaml':inv.join('\n')+'\n',[`group_vars/${g}/edge.yaml`]:gv.join('\n')+'\n'};
- fm[`host_vars/${m.B.name}.yaml`]=['edge_role: border',`bgp_asn: ${m.B.bgp_asn}`,'edge_links:',...m.links.flatMap(l=>[`  - port: ${s.bport}`,`    dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    ip: ${l.bip}`,`    peer: ${s.fw}`,`    peer_ip: ${l.fip}`,`    peer_asn: ${s.fw_asn}`,`    internet: ${l.internet}`,`    source: ${l.nets[0].gw}`])].join('\n')+'\n';
- fm[`host_vars/${s.fw}.yaml`]=['edge_role: firewall','ansible_network_os: cisco.asa.asa','ansible_become: false   # the ASA logs this user straight into enable mode (aaa authorization exec LOCAL auto-enable)',`bgp_asn: ${s.fw_asn}`,`inside_port: ${s.inside}`,`outside_port: ${s.outside}`,'outside:',`  mode: ${s.omode}`,...(s.omode==='static'&&o?[`  ip: ${o.ip}`,`  mask: ${mask(o.len)}`,`  gateway: ${s.ogw}`]:[]),'edge_links:',
-  ...m.links.flatMap(l=>[`  - dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    nameif: ${l.nameif}`,`    ip: ${l.fip}`,`    peer: ${m.B.name}`,`    peer_ip: ${l.bip}`,`    peer_asn: ${m.B.bgp_asn}`,`    internet: ${l.internet}`,`    allow: [${l.allow.join(', ')}]`,'    nets:',...l.nets.map(n=>`      - {net: ${n.net}, mask: ${n.mask}}`),'    acl:',...acl(l).map(x=>`      - ${x}`)])].join('\n')+'\n';
+ fm[`host_vars/${m.B.name}.yaml`]=['edge_role: border',`bgp_asn: ${m.B.bgp_asn}`,`edge_standby: ${s.role==='standby'}   # standby: the firewall's default route gets local preference 50`,'edge_links:',...m.links.flatMap(l=>[`  - port: ${s.bport}`,`    dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    ip: ${l.bip}`,`    peer: ${s.fw}`,`    peer_ip: ${l.fip}`,`    peer_asn: ${s.fw_asn}`,`    internet: ${l.internet}`,`    source: ${l.nets[0].gw}`])].join('\n')+'\n';
+ fm[`host_vars/${s.fw}.yaml`]=['edge_role: firewall','ansible_network_os: cisco.asa.asa','ansible_become: false   # the ASA logs this user straight into enable mode (aaa authorization exec LOCAL auto-enable)',`bgp_asn: ${s.fw_asn}`,`inside_port: ${s.inside}`,`outside_port: ${s.outside}`,...(s.track?[`track_ip: ${s.track}   # internet health check: the default route is advertised only while this answers`]:[]),'outside:',`  mode: ${s.omode}`,...(s.omode==='static'&&o?[`  ip: ${o.ip}`,`  mask: ${mask(o.len)}`,`  gateway: ${s.ogw}`]:[]),'edge_links:',
+  ...m.links.flatMap(l=>[`  - dot1q: ${l.dot1q}`,`    vrf: ${l.vrf}`,`    nameif: ${l.nameif}`,`    ip: ${l.fip}`,`    peer: ${m.B.name}`,`    peer_ip: ${l.bip}`,`    peer_asn: ${m.B.bgp_asn}`,`    internet: ${l.internet}`,`    allow: [${l.allow.join(', ')}]`,'    nets:',...l.nets.map(n=>`      - {net: ${n.net}, mask: ${n.mask}}`),
+   ...((l.remote||[]).length?['    remote:   # sites behind a DCI that use this firewall',...l.remote.flatMap(r=>[`      - site: ${r.site}`,`        group: ${r.group}`,`        internet: ${r.internet}`,`        t2t: ${r.t2t}`,'        nets:',...r.nets.map(n=>`          - {net: ${n.net}, mask: ${n.mask}}`)])]:[]),
+   '    acl:',...acl(l,m.links).map(x=>`      - ${x}`)])].join('\n')+'\n';
  fm['design.json']=JSON.stringify(s,null,1)+'\n';
  return fm;
 }
@@ -325,7 +384,7 @@ function fillSelects(){
  const opt=(v,t,sel)=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(t)}</option>`;
  $('fabric').innerHTML=opt('','(choose)',S.fabric)+(REG||[]).map(f=>opt(f.name,`${f.title}${borders(f).length?'':' (no border switch)'}`,S.fabric)).join('');
  const bs=borders(fab(S.fabric));$('border').innerHTML=(bs.length?'':opt('','(none in this fabric)',S.border))+bs.map(b=>opt(b.name,`${b.name} (${b.mgmt})`,S.border)).join('');
- $('omode').value=S.omode;
+ $('omode').value=S.omode;$('role').value=S.role||'primary';
 }
 function fill(){document.querySelectorAll('#f [data-k]').forEach(e=>{if(e.tagName!=='SELECT')e.value=S[e.dataset.k]??''});fillSelects()}
 function draw(m){
@@ -347,6 +406,12 @@ function render(){
  $('issues').innerHTML=[...m.err.map(t=>`<li class="err">${esc(t)}</li>`),...m.warn.map(t=>`<li class="warn">${esc(t)}</li>`)].join('')||'<li class="ok">No problems found.</li>';
  draw(m);
  $('poltab').innerHTML='<thead><tr><th>Tenant</th><th>Networks</th><th>Internet</th></tr></thead><tbody>'+(m.tenants.map(t=>`<tr><td><b>${esc(t.vrf)}</b></td><td>${t.nets.map(n=>`VLAN ${esc(n.vlan)} ${esc(n.cidr)}`).join('<br>')}</td><td><label class="chk"><input type="checkbox" data-inet="${esc(t.vrf)}"${s.internet[t.vrf]!==false?' checked':''}> allowed, with PAT</label></td></tr>`).join('')||'<tr><td colspan="3">-</td></tr>')+'</tbody>';
+ $('remtab').innerHTML=!m.F?'<tbody><tr><td class="muted">Choose a fabric first.</td></tr></tbody>':!m.sites.length?`<tbody><tr><td class="muted">No DCI joins ${esc(m.F.title)} to another site.</td></tr></tbody>`:
+  '<thead><tr><th>Site</th><th>Via</th><th>Its tenants and subnets</th><th>Internet through this firewall</th><th>Tenant to tenant through this firewall</th></tr></thead><tbody>'
+  +m.sites.map(z=>`<tr><td><b>${esc(z.title)}</b>${z.own?`<br><span class="muted">has its own edge: ${esc(z.own)}</span>`:''}</td><td>DCI ${esc(z.dci)}</td>`
+   +`<td>${z.tenants.map(t=>`${esc(t.vrf)}: ${t.nets.map(n=>esc(n.cidr)).join(', ')} <span class="muted">(NET-${esc(t.vrf)}-${esc(z.code)})</span>`).join('<br>')||'<span class="muted">no shared routed tenant</span>'}</td>`
+   +`<td><label class="chk"><input type="checkbox" data-rem="${esc(z.name)}" data-opt="internet"${z.internet?' checked':''}${z.tenants.length?'':' disabled'}> ${z.internet?'allowed, with PAT':'not served'}</label></td>`
+   +`<td><label class="chk"><input type="checkbox" data-rem="${esc(z.name)}" data-opt="t2t"${z.t2t?' checked':''}${z.tenants.length?'':' disabled'}> ${z.t2t?'as the table above':'not served'}</label></td></tr>`).join('')+'</tbody>';
  const T=m.tenants.map(t=>t.vrf);
  $('mattab').innerHTML=T.length<2?'<tbody><tr><td class="muted">Only one tenant: nothing to allow between tenants.</td></tr></tbody>':
   `<thead><tr><th></th>${T.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>`+T.map(a=>`<tr><th>${esc(a)}</th>${T.map(b=>a===b?'<td class="muted">-</td>':`<td><label class="chk" style="justify-content:center"><input type="checkbox" data-pair="${esc(pairKey(a,b))}"${s.allow.includes(pairKey(a,b))?' checked':''} aria-label="Allow ${esc(a)} and ${esc(b)}"> ${s.allow.includes(pairKey(a,b))?'allowed':'denied'}</label></td>`).join('')}</tr>`).join('')+'</tbody>';
@@ -373,6 +438,7 @@ $('f').addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  const t=e.target;
  if(t.dataset.inet!==undefined){S.internet[t.dataset.inet]=t.checked;SAVED=false;render()}
+ else if(t.dataset.rem!==undefined){const k=t.dataset.rem;S.remote=S.remote||{};S.remote[k]={...(S.remote[k]||{}),[t.dataset.opt]:t.checked};SAVED=false;render()}
  else if(t.dataset.pair!==undefined){const k=t.dataset.pair;S.allow=S.allow.filter(x=>x!==k);if(t.checked)S.allow.push(k);SAVED=false;render()}
 });
 $('sel').addEventListener('change',render);
@@ -403,14 +469,19 @@ async function load(){
  }
  fill();render();
 }
+let OPENED=null,REPLACE=null;   // the saved edge this page was opened from
 $('edgeopen').addEventListener('click',()=>{
  const d=EDGES.find(x=>x.name===$('edgesel').value);
  if(!d){S=null;load();status('openmsg','New edge.','good');return}
- S=Object.assign(def(),d.design);SAVED=true;fill();render();status('openmsg',`Opened edge ${d.design.name}.`,'good');
+ S=Object.assign(def(),d.design);SAVED=true;OPENED=d.name;fill();render();status('openmsg',`Opened edge ${d.design.name}.`,'good');
 });
 $('save').addEventListener('click',async()=>{
  if(!M||M.err.length)return;
  const fm=files(M),name=slug(S.name);
+ // Saving under the name of an edge that was not opened replaces it with this page's settings: ask first
+ if(EDGES.some(e=>e.name===name)&&OPENED!==name&&REPLACE!==name){REPLACE=name;
+  status('savemsg',`An edge named ${name} is already saved, and this page was not opened from it: saving replaces all its settings (policy, sites behind a DCI, role) with what is on this page. To change it, open it under "Open a saved edge" first. To replace it anyway, press Save again.`,'bad');return}
+ REPLACE=null;OPENED=name;
  status('savemsg','Saving...');$('savefiles').hidden=true;
  try{
   const r=await fetch(`/api/edge/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:fm,copy_from:M.F.name})});

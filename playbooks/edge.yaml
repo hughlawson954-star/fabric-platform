@@ -24,6 +24,20 @@
   gather_facts: false
 
   tasks:
+    - name: Which firewall ports are shut, and the BGP and outside interface config
+      cisco.asa.asa_command:
+        commands:
+          - show interface ip brief
+          - show running-config router bgp
+          - "show running-config interface {{ outside_port }}"
+      register: ipb
+
+    - name: Remember them (the template sends "no shutdown" only to shut ports)
+      ansible.builtin.set_fact:
+        fw_shut: "{{ ipb.stdout[0].splitlines() | select('search', 'administratively down') | map('split') | map('first') | list }}"
+        fw_bgp_run: "{{ ipb.stdout[1] }}"
+        fw_out_run: "{{ ipb.stdout[2] }}"
+
     - name: Firewall config (interfaces, objects, routes, NAT, BGP)
       cisco.asa.asa_config:
         src: ../templates/edge_asa.j2
@@ -32,6 +46,19 @@
     - name: Lines sent (dry run = lines that WOULD be sent)
       ansible.builtin.debug:
         msg: "{{ cfg.updates | default([]) if cfg.updates | default([]) else 'none - already matches' }}"
+
+    # "dhcp client route track" only takes effect when "ip address dhcp setroute" is entered after it,
+    # and asa_config skips that line because it exists already: enter both again, once.
+    # This renews the DHCP lease, so the outside drops for a few seconds.
+    - name: Tie the DHCP default route to the health check (first time only)
+      cisco.asa.asa_config:
+        parents: "interface {{ outside_port }}"
+        lines:
+          - dhcp client route track 10
+          - ip address dhcp setroute
+        match: none
+      when: track_ip | default('') and outside.mode == 'dhcp' and 'dhcp client route track 10' not in fw_out_run
+      register: trackfix
 
     # An access list is order-sensitive and asa_config only adds lines, so a changed policy would land
     # after the deny. Instead each tenant's list is compared as a whole and, if it differs, rewritten.
@@ -65,4 +92,4 @@
     - name: Save config if anything changed
       cisco.asa.asa_command:
         commands: write memory
-      when: (cfg.changed or aclfix.changed) and not ansible_check_mode
+      when: (cfg.changed or aclfix.changed or trackfix.changed | default(false)) and not ansible_check_mode

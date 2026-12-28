@@ -40,10 +40,14 @@ select{min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radi
 .rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
 .rtabs button{min-height:36px;padding:4px 12px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .rtabs button[aria-pressed=true]{background:var(--teal);color:#fff}
+pre.fwtext{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.45;max-height:420px;overflow:auto;margin:8px 0 0;white-space:pre}
 .grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin-top:14px}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 #topo{width:100%;height:330px;display:block}
+.grid.ovmode{grid-template-columns:1fr}
+#topo [data-go]{cursor:pointer}
+#topo g[data-go]:focus-visible rect{stroke:var(--ink);stroke-width:3}
 #topo .node{cursor:pointer}
 #topo .node:focus-visible rect{stroke:var(--ink);stroke-width:3}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:4px}
@@ -70,7 +74,7 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
 <header class="band">
  <div class="wrap">
   <h1>Fabric operations</h1>
-  <p class="muted" style="margin:.3em 0 0">Live state of the switches, links and sessions, read from each switch over NX-API. Nothing on this page changes a switch. <a href="/">Fabric designer</a> · <a href="/registry.html">Registry</a> · <a href="/dci.html">DCI</a> · <a href="/edge.html">Edge</a></p>
+  <p class="muted" style="margin:.3em 0 0">Live state of the switches, links and sessions, read from each switch over NX-API. Nothing on this page changes a switch. <a href="/">Fabric designer</a> · <a href="/registry.html">Registry</a> · <a href="/registry.html#corps">Corporations</a> · <a href="/dci.html">DCI</a> · <a href="/edge.html">Edge</a></p>
   <div class="bar">
    <label><span class="sr">Fabric</span><select id="fabric" aria-label="Fabric"></select></label>
    <button type="button" class="btn" id="refresh">Refresh now</button>
@@ -84,9 +88,9 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
 <section class="band" style="padding-top:0">
  <div class="wrap">
   <div class="tiles" id="tiles"></div>
-  <div class="grid">
+  <div class="grid" id="topgrid">
    <div class="panel">
-    <h3 style="margin-top:0">Topology</h3>
+    <h3 style="margin-top:0" id="topohead">Topology</h3>
     <svg id="topo" role="img" aria-label="Fabric topology with link and switch states"></svg>
     <div class="legend"><span><i style="border-color:var(--ok)"></i>Up</span><span><i style="border-color:var(--amber)"></i><span id="degtext">Up, OSPF not FULL</span></span><span><i style="border-color:var(--bad);border-top-style:dashed"></i>Down</span><span><i style="border-color:var(--soft);border-top-style:dotted"></i>Unknown</span><span>Click a switch for details</span></div>
    </div>
@@ -106,6 +110,24 @@ tr.pick:hover td,tr.sel td{background:light-dark(#ffe9e3,#2e221d)}
    <div class="pings" id="pings" style="margin-bottom:22px"></div>
    <h2>DCI links</h2>
    <div class="scroll panel" style="margin-bottom:22px"><table id="dcitab"></table></div>
+  </div>
+  <div id="edgesec" hidden>
+   <h2>Response time to the internet</h2>
+   <p class="muted" style="margin:0 0 10px">For every tenant allowed out, the border switch pings the internet test address from the tenant's gateway (5 pings per read), so the path is the border switch, the firewall with its NAT, and the untrusted zone. Graph: average round trip per read, red marks are reads with loss.</p>
+   <p class="muted" id="estandby" hidden style="margin:-4px 0 10px"></p>
+   <div class="pings" id="epings" style="margin-bottom:22px"></div>
+   <h2>Tenants</h2>
+   <div class="scroll panel" style="margin-bottom:22px"><table id="etentab"></table></div>
+   <h2>Firewall policy</h2>
+   <p class="muted" style="margin:0 0 10px">Each tenant's access list on the firewall, in order, with its hit counts since the firewall started or the list was last rewritten.</p>
+   <div class="scroll panel" style="margin-bottom:22px"><table id="eacltab"></table></div>
+  </div>
+  <div id="evsec" hidden style="margin-bottom:22px">
+   <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">Event log</h2>
+    <label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="evfail" style="width:auto;min-height:0"> Failovers only</label>
+    <span class="muted" id="evnote"></span></div>
+   <p class="muted" style="margin:6px 0 10px">Every change the monitor sees on the edges and DCIs: a firewall taking over or handing back, the internet health check, eBGP sessions, the internet and DC-to-DC tests, devices that stop or start answering. The edges and DCIs are read in the background, so changes are logged even with no page open. Newest first.</p>
+   <div class="scroll panel" style="max-height:420px;overflow:auto"><table id="evtab"></table></div>
   </div>
   <h2>Switches</h2>
   <div class="scroll panel"><table id="swtab"></table></div>
@@ -135,12 +157,18 @@ async function fabrics(){
  try{
   const r=await fetch('/api/fabrics',{cache:'no-store'});const list=await r.json();
   // DCIs, named after the fabrics they join: "DCA-DCB DCI"
-  let dcis=[];try{const d=await fetch('/api/registry',{cache:'no-store'});if(d.ok){const j=await d.json(),t=n=>((j.fabrics||[]).find(f=>f.name===n)||{}).title||String(n||'?').toUpperCase();
-   dcis=(j.dcis||[]).map(x=>({name:x.name,label:x.design&&x.design.fa?`${t(x.design.fa)}-${t(x.design.fb)} DCI`:`DCI ${x.name}`}))}}catch(e){}
+  let dcis=[],edges=[],corps=[];try{const d=await fetch('/api/registry',{cache:'no-store'});if(d.ok){const j=await d.json(),t=n=>((j.fabrics||[]).find(f=>f.name===n)||{}).title||String(n||'?').toUpperCase();
+   dcis=(j.dcis||[]).map(x=>({name:x.name,label:x.design&&x.design.fa?`${t(x.design.fa)}-${t(x.design.fb)} DCI`:`DCI ${x.name}`}));
+   corps=(j.corps||[]).map(x=>({name:x.name,label:x.title}));
+   edges=(j.edges||[]).map(x=>({name:x.name,label:x.design&&x.design.fabric?`${t(x.design.fabric)} edge (${x.design.fw||'firewall'})`:`Edge ${x.name}`}))}}catch(e){}
   const want=new URLSearchParams(location.search).get('fabric');
-  $('fabric').innerHTML=`<optgroup label="Fabrics">${list.map(f=>`<option value="${esc(f)}"${f===want?' selected':''}>${esc(f)}</option>`).join('')}</optgroup>`
-   +(dcis.length?`<optgroup label="Data centre interconnects">${dcis.map(x=>`<option value="dci:${esc(x.name)}"${'dci:'+x.name===want?' selected':''}>${esc(x.label)}</option>`).join('')}</optgroup>`:'');
-  if(list.length||dcis.length)load(true);else showErr('No fabrics found on automation1.');
+  const def=want||(corps.length?'corp:'+corps[0].name:'overview');
+  $('fabric').innerHTML=(corps.length?`<optgroup label="Corporate views">${corps.map(x=>`<option value="corp:${esc(x.name)}"${'corp:'+x.name===def?' selected':''}>${esc(x.label)}</option>`).join('')}</optgroup>`:'')
+   +`<option value="overview"${def==='overview'?' selected':''}>All sites</option>`
+   +`<optgroup label="Fabrics">${list.map(f=>`<option value="${esc(f)}"${f===want?' selected':''}>${esc(f)}</option>`).join('')}</optgroup>`
+   +(dcis.length?`<optgroup label="Data centre interconnects">${dcis.map(x=>`<option value="dci:${esc(x.name)}"${'dci:'+x.name===want?' selected':''}>${esc(x.label)}</option>`).join('')}</optgroup>`:'')
+   +(edges.length?`<optgroup label="Edges (firewall and internet)">${edges.map(x=>`<option value="edge:${esc(x.name)}"${'edge:'+x.name===want?' selected':''}>${esc(x.label)}</option>`).join('')}</optgroup>`:'');
+  if(list.length||dcis.length||edges.length)load(true);else showErr('No fabrics found on automation1.');
  }catch(e){showErr('Cannot reach the platform API: '+e.message)}
 }
 function showErr(t){$('error').textContent=t;$('error').hidden=!t}
@@ -148,9 +176,14 @@ function showErr(t){$('error').textContent=t;$('error').hidden=!t}
 async function load(fresh){
  const f=$('fabric').value;if(!f)return;
  if(busy){PENDING=true;return}          // a read is running: read again (the selected fabric) when it ends
- busy=true;$('updated').textContent=`Reading the switches of ${f}...`;
+ busy=true;$('updated').textContent=f==='overview'?'Reading every fabric, DCI and edge...':f.startsWith('corp:')?`Reading the sites of ${$('fabric').selectedOptions[0].textContent}...`:`Reading the switches of ${f}...`;
  try{
-  const url=f.startsWith('dci:')?`/api/dci/${encodeURIComponent(f.slice(4))}/status`:`/api/fabrics/${encodeURIComponent(f)}/status`;
+  if(f==='overview'||f.startsWith('corp:')){
+   const d=await loadOverview(fresh,f.startsWith('corp:')?f.slice(5):null);
+   if(f===$('fabric').value){DATA=d;DATA._fabric=f;showErr(d.errors.length?`Could not read ${d.errors.map(x=>ovLabel(x.kind,x.name)).join(', ')}; see Problems.`:'');render()}
+   return;
+  }
+  const url=f.startsWith('dci:')?`/api/dci/${encodeURIComponent(f.slice(4))}/status`:f.startsWith('edge:')?`/api/edge/${encodeURIComponent(f.slice(5))}/status`:`/api/fabrics/${encodeURIComponent(f)}/status`;
   const r=await fetch(url+(fresh?'?fresh=true':''),{cache:'no-store'});
   if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
   const d=await r.json();
@@ -161,16 +194,48 @@ async function load(fresh){
 // Empty the page while another fabric is read, so the old fabric's data is never shown under the new name
 function clearView(){
  DATA=null;
- for(const id of ['tiles','problems','swtab','dcitab','pings'])$(id).innerHTML='';
+ for(const id of ['tiles','problems','swtab','dcitab','pings','epings','etentab','eacltab'])$(id).innerHTML='';
+ $('edgesec').hidden=true;$('evsec').hidden=true;EVSCOPE=null;$('topgrid').classList.remove('ovmode');$('topo').style.height='';
  for(const k in ROUTES)delete ROUTES[k];
+ for(const k in FWTEXT)delete FWTEXT[k];
  $('dcisec').hidden=true;
  $('topo').innerHTML='';
 }
 
+// ---------- Event log ----------
+let EVSCOPE=null;
+function evScopes(){
+ if(!DATA)return null;
+ if(DATA.kind==='edge')return ['edge:'+DATA.edge];
+ if(DATA.kind==='dci')return ['dci:'+DATA.dci];
+ if(DATA.kind==='overview')return [...(DATA.reg.dcis||[]).map(x=>'dci:'+x.name),...(DATA.reg.edges||[]).map(x=>'edge:'+x.name)];
+ return null;
+}
+async function loadEvents(){
+ const sc=evScopes();$('evsec').hidden=!sc||!sc.length;if(!sc||!sc.length)return;
+ const key=sc.join(',');EVSCOPE=key;
+ try{
+  const r=await fetch(`/api/events?scope=${encodeURIComponent(key)}&limit=300${$('evfail').checked?'&cat=failover':''}`,{cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();if(EVSCOPE!==key)return;
+  const where=s=>{const [k,...n]=s.split(':');return ovLabel(k,n.join(':'))};
+  const day=t=>new Date(t*1000).toLocaleDateString(),now=new Date().toLocaleDateString();
+  $('evnote').textContent=`${j.events.length} event${j.events.length===1?'':'s'}`+(j.watch_seconds>0?`, background read every ${j.watch_seconds} s`:', background reads are off (FABRIC_WATCH_SECONDS=0)');
+  $('evtab').innerHTML='<thead><tr><th>Time</th><th>Where</th><th>Device</th><th>Event</th></tr></thead><tbody>'
+   +(j.events.map(e=>`<tr><td style="white-space:nowrap">${day(e.t)===now?'':esc(day(e.t))+' '}${new Date(e.t*1000).toLocaleTimeString()}</td><td style="white-space:nowrap">${esc(where(e.scope))}</td><td>${esc(e.device||'-')}</td>`
+    +`<td><span class="${e.sev==='bad'?'poor':e.sev==='good'?'good':''}">${e.cat==='failover'?'<b>':''}${esc(e.text)}${e.cat==='failover'?'</b>':''}</span></td></tr>`).join('')
+    ||`<tr><td colspan="4" class="muted">${$('evfail').checked?'No failovers logged.':'Nothing has changed since the monitor started.'}</td></tr>`)+'</tbody>';
+ }catch(e){$('evnote').textContent='Could not read the event log: '+e.message}
+}
 function render(){
- const dci=DATA.kind==='dci';
- $('dcisec').hidden=!dci;$('degtext').textContent=dci?'Up, not every eBGP session Established':'Up, OSPF not FULL';
+ setTimeout(loadEvents,0);
+ const ov=DATA.kind==='overview';$('topgrid').classList.toggle('ovmode',ov);if(!ov)$('topo').style.height='';
+ $('topohead').textContent=ov?`Topology: ${DATA.title}`:'Topology';
+ if(ov){$('dcisec').hidden=true;$('edgesec').hidden=true;$('degtext').textContent='Up, not every session up';renderOverview();return}
+ const dci=DATA.kind==='dci',edge=DATA.kind==='edge';
+ $('dcisec').hidden=!dci;$('edgesec').hidden=!edge;$('degtext').textContent=dci||edge?'Up, not every eBGP session Established':'Up, OSPF not FULL';
  if(dci){renderDci();return}
+ if(edge){renderEdge();return}
  const d=DATA,s=d.summary;
  const tile=(label,[a,b])=>`<div class="tile${a<b?' bad':''}"><span>${label}</span><b>${a} / ${b}</b></div>`;
  $('tiles').innerHTML=tile('Switches reachable',s.switches)+tile('Switches healthy',[s.healthy,s.switches[1]])
@@ -189,7 +254,9 @@ function render(){
 }
 
 function drawTopo(){
+ if(DATA.kind==='overview'){drawOverview();return}
  if(DATA.kind==='dci'){drawDci();return}
+ if(DATA.kind==='edge'){drawEdge();return}
  const svg=$('topo'),W=svg.clientWidth||700,H=330,d=DATA;
  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
  const sp=d.switches.filter(s=>s.role==='spine'),lf=d.switches.filter(s=>s.role!=='spine');
@@ -208,8 +275,9 @@ function drawTopo(){
 }
 
 function detail(name){
- const sw=DATA&&DATA.switches.find(s=>s.name===name);if(!sw){$('detailsec').hidden=true;return}
+ const sw=DATA&&DATA.switches&&DATA.switches.find(s=>s.name===name);if(!sw){$('detailsec').hidden=true;return}
  if(DATA.kind==='dci'){detailDci(sw);return}
+ if(DATA.kind==='edge'){detailEdge(sw);return}
  $('detailsec').hidden=false;$('dtitle').textContent=`${sw.name} (${sw.role}, ${sw.mgmt})`;
  if(!sw.reachable){$('detail').innerHTML=`<p class="poor">${esc((sw.problems||[]).join(' '))}</p>`;return}
  const tbl=(head,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="muted">None</p>';
@@ -222,6 +290,161 @@ function detail(name){
   +(sw.role==='leaf'?`<div><h3>NVE peers</h3>${tbl(['Peer VTEP','State'],sw.nve_peers.map(p=>`<tr><td>${esc(p.ip)}</td><td>${st(p.state)}</td></tr>`))}</div>`
    +`<div><h3>VNIs</h3>${tbl(['VNI','Type','State','Flags'],sw.vnis.map(v=>`<tr><td>${esc(v.vni)}</td><td>${esc(v.type)}</td><td>${st(v.state)}</td><td>${esc(v.flags)}</td></tr>`))}</div>`:'')
   +`</div><h3>Interfaces</h3>${tbl(['Interface','State','Reason'],ifs.map(([n,i])=>`<tr><td>${esc(n)}</td><td>${st(i.state)}</td><td>${esc(i.reason==='none'?'':i.reason)}${fp.includes(n)?' <span class="muted">(fabric link)</span>':''}</td></tr>`))}`;
+}
+
+// ---------- Overview: every fabric, DCI and edge on one map ----------
+let OVREG=null;
+async function loadOverview(fresh,corp){
+ if(!OVREG||fresh){const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('registry: HTTP '+r.status);OVREG=await r.json()}
+ let reg=OVREG,title='All sites';const q=fresh?'?fresh=true':'';
+ if(corp){
+  // A corporation: its sites, the DCIs joining two of them, and the edges built on them. Nothing else is read.
+  const c=(OVREG.corps||[]).find(x=>x.name===corp);if(!c)throw new Error(`no corporation ${corp}; it may have been deleted`);
+  const set=new Set(c.fabrics);title=c.title;
+  reg={...OVREG,fabrics:(OVREG.fabrics||[]).filter(f=>set.has(f.name)),
+   dcis:(OVREG.dcis||[]).filter(x=>x.design&&set.has(x.design.fa)&&set.has(x.design.fb)),
+   edges:(OVREG.edges||[]).filter(x=>x.design&&set.has(x.design.fabric))};
+  if(!reg.fabrics.length)throw new Error(`none of the sites of ${c.title} exist any more`);
+ }
+ const get=async u=>{const r=await fetch(u+q,{cache:'no-store'});if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}return r.json()};
+ const jobs=[...(reg.fabrics||[]).map(x=>['fabric',x.name,`/api/fabrics/${encodeURIComponent(x.name)}/status`]),
+  ...(reg.dcis||[]).map(x=>['dci',x.name,`/api/dci/${encodeURIComponent(x.name)}/status`]),
+  ...(reg.edges||[]).map(x=>['edge',x.name,`/api/edge/${encodeURIComponent(x.name)}/status`])];
+ const res=await Promise.allSettled(jobs.map(j=>get(j[2])));
+ const out={kind:'overview',title,corp,reg,fabric:{},dci:{},edge:{},errors:[],polled_at:Date.now()/1000,age:0};
+ jobs.forEach(([k,n],i)=>{const r=res[i];if(r.status==='fulfilled')out[k][n]=r.value;else out.errors.push({kind:k,name:n,error:r.reason.message})});
+ const times=[...Object.values(out.fabric),...Object.values(out.dci),...Object.values(out.edge)].map(x=>x.polled_at).filter(Boolean);
+ if(times.length)out.polled_at=Math.min(...times);
+ return out;
+}
+function ovTitle(n){const f=((DATA&&DATA.reg||OVREG||{}).fabrics||[]).find(x=>x.name===n);return (f&&f.title)||String(n||'?').toUpperCase()}
+function ovLabel(kind,name){
+ const reg=(DATA&&DATA.reg)||OVREG||{};
+ if(kind==='dci'){const x=(reg.dcis||[]).find(y=>y.name===name);return x&&x.design&&x.design.fa?`${ovTitle(x.design.fa)}-${ovTitle(x.design.fb)} DCI`:`DCI ${name}`}
+ if(kind==='edge'){const x=(reg.edges||[]).find(y=>y.name===name);return x&&x.design&&x.design.fabric?`${ovTitle(x.design.fabric)} edge`:`Edge ${name}`}
+ return ovTitle(name);
+}
+// Every device once: a border switch shows in its fabric, its DCI and its edge; the worst state wins
+function ovDevices(){
+ const d=DATA,rank={ok:0,unknown:1,degraded:2,down:3},dev=new Map();
+ const add=(sw,go,site)=>{const o=dev.get(sw.name);
+  if(!o){dev.set(sw.name,{...sw,go,site,also:[]});return}
+  if(!o.also.includes(site)&&o.site!==site)o.also.push(site);
+  if((rank[sw.status]??1)>(rank[o.status]??1))o.status=sw.status;
+  if(!o.reachable&&sw.reachable)Object.assign(o,{reachable:true,version:sw.version,uptime:sw.uptime,cpu_pct:sw.cpu_pct,mem_pct:sw.mem_pct});};
+ for(const [n,f] of Object.entries(d.fabric))f.switches.forEach(sw=>add(sw,n+'|'+sw.name,ovLabel('fabric',n)));
+ for(const [n,x] of Object.entries(d.dci))x.switches.forEach(sw=>add(sw,`dci:${n}|${sw.name}`,ovLabel('dci',n)));
+ for(const [n,x] of Object.entries(d.edge))x.switches.forEach(sw=>add(sw,`edge:${n}|${sw.name}`,ovLabel('edge',n)));
+ return [...dev.values()];
+}
+function renderOverview(){
+ const d=DATA,F=Object.values(d.fabric),D=Object.values(d.dci),E=Object.values(d.edge),devs=ovDevices();
+ const sum=(arr,k)=>arr.reduce((t,x)=>[t[0]+((x.summary||{})[k]||[0,0])[0],t[1]+((x.summary||{})[k]||[0,0])[1]],[0,0]);
+ const worst=(arr)=>{const v=arr.map(x=>(x.summary||{}).rtt).filter(v=>v!=null);return v.length?Math.max(...v):null};
+ const tile=(label,[a,b])=>`<div class="tile${a<b?' bad':''}"><span>${label}</span><b>${a} / ${b}</b></div>`;
+ const one=(label,v,bad)=>`<div class="tile${bad?' bad':''}"><span>${label}</span><b>${v}</b></div>`;
+ const nsites=(d.reg.fabrics||[]).length,okSites=F.filter(f=>f.switches.every(s=>s.status==='ok')).length;
+ let t=tile('Fabrics fully healthy',[okSites,nsites])+tile('Devices reachable',[devs.filter(x=>x.reachable).length,devs.length])
+  +tile('Devices healthy',[devs.filter(x=>x.status==='ok').length,devs.length])+tile('Fabric links up',sum(F,'links'))+tile('BGP EVPN sessions',sum(F,'bgp'));
+ if((d.reg.dcis||[]).length){const r=worst(D);t+=tile('DCI eBGP sessions',sum(D,'sessions'))+one('DC to DC round trip, worst',r==null?'-':r.toFixed(1)+' ms')}
+ if((d.reg.edges||[]).length){const r=worst(E),i=sum(E,'internet');t+=tile('Edge eBGP sessions',sum(E,'sessions'))+tile('Tenants reaching the internet',i)+one('Internet round trip, worst',r==null?'-':r.toFixed(1)+' ms',r==null&&i[1]>0)}
+ $('tiles').innerHTML=t;
+ drawOverview();
+ // Problems from every view, each tagged with where it was seen
+ const li=[];
+ for(const x of d.errors)li.push(`<li><b>${esc(ovLabel(x.kind,x.name))}</b>: could not be read (${esc(x.error)})</li>`);
+ const from=(kind,n,v)=>{for(const sw of v.switches){
+  for(const p of sw.problems||[])li.push(`<li><a href="#" data-go="${esc((kind==='fabric'?n:kind+':'+n)+'|'+sw.name)}">${esc(ovLabel(kind,n))}</a> <b>${esc(sw.name)}</b>: ${esc(p)}</li>`);
+  if(sw.stale)li.push(`<li class="note"><b>${esc(ovLabel(kind,n))} ${esc(sw.name)}</b> did not answer the last read; showing data from ${sw.stale.age} s ago.</li>`)}};
+ for(const [n,v] of Object.entries(d.fabric))from('fabric',n,v);
+ for(const [n,v] of Object.entries(d.dci))from('dci',n,v);
+ for(const [n,v] of Object.entries(d.edge))from('edge',n,v);
+ $('problems').innerHTML=li.join('')||'<li class="okmsg">No problems: every site, DCI and edge'+(d.corp?' of '+esc(d.title):'')+' is as designed.</li>';
+ $('swtab').innerHTML='<thead><tr><th>Device</th><th>Site</th><th>Role</th><th>Mgmt</th><th>Status</th><th>Software</th><th>Uptime</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
+  +devs.map(x=>`<tr class="pick" data-go="${esc(x.go)}" tabindex="0" aria-label="Open ${esc(x.name)} in ${esc(x.site)}"><td><b>${esc(x.name)}</b></td><td>${esc(x.site)}${x.also.length?` <span class="muted">(also ${x.also.map(esc).join(', ')})</span>`:''}</td>`
+   +`<td>${x.role==='firewall'?'firewall':x.role==='core'?'DCI switch':x.border?'border leaf':esc(x.role)}</td><td>${esc(x.mgmt)}</td><td>${pill(x.status)}</td>`
+   +(x.reachable?`<td>${esc(x.version||'-')}</td><td>${esc(x.uptime||'-')}</td><td>${x.cpu_pct??'-'}%</td><td>${x.mem_pct??'-'}%</td>`:'<td colspan="4" class="poor">Not reachable</td>')+'</tr>').join('')+'</tbody>';
+ $('detailsec').hidden=true;
+}
+function drawOverview(){
+ const d=DATA,svg=$('topo'),W=Math.max(svg.clientWidth||1100,640),reg=d.reg;
+ const fill={ok:'var(--teal)',degraded:'var(--amber)',down:'var(--bad)'};
+ const col={up:'var(--ok)',degraded:'var(--amber)',down:'var(--bad)',unknown:'var(--soft)'},dash={up:'',degraded:'',down:'7 5',unknown:'2 5'};
+ const lc=(a,b)=>!b?'var(--soft)':a===b?'var(--ok)':a?'var(--amber)':'var(--bad)';
+ const fabs=(reg.fabrics||[]).map(f=>f.name),dcis=(reg.dcis||[]).filter(x=>x.design),edges=(reg.edges||[]).filter(x=>x.design);
+ const edgeOf={};for(const x of edges)if(!edgeOf[x.design.fabric])edgeOf[x.design.fabric]=x.name;
+ // Border switch names, from the fabric status or from the DCIs and edges that use them
+ const borders=new Set();for(const f of Object.values(d.fabric))f.switches.forEach(s=>s.border&&borders.add(s.name));
+ for(const v of [...Object.values(d.dci),...Object.values(d.edge)])v.switches.forEach(s=>s.role==='border'&&borders.add(s.name));
+ // Rows: the two fabrics of a DCI either side of the DCI switch, then the other fabrics
+ const placed=new Set(),rows=[];
+ for(const x of dcis){const a=x.design.fa,b=x.design.fb;
+  if(fabs.includes(a)&&fabs.includes(b)&&!placed.has(a)&&!placed.has(b)){rows.push([{f:a,side:'right'},{dci:x.name},{f:b,side:'left'}]);placed.add(a);placed.add(b)}}
+ const rest=fabs.filter(n=>!placed.has(n)),per=W>=1150?3:W>=760?2:1;
+ for(let i=0;i<rest.length;i+=per)rows.push(rest.slice(i,i+per).map(f=>({f,side:'right'})));
+ const FH=210,EH=150,GAP=34,CW=180,PAD=10,NH=36;
+ const pos={};let h='',y=PAD;
+ const node=(go,x,cy,w,name,sub,status,isB,tip)=>`<g data-go="${esc(go)}" tabindex="0" role="button" aria-label="${esc(name)}: ${esc(status)}"><title>${esc(tip||name)}</title><rect x="${x-w/2}" y="${cy-NH/2}" width="${w}" height="${NH}" rx="6" fill="${fill[status]||'var(--soft)'}"${isB?' stroke="var(--ink)" stroke-width="2"':''}/><text x="${x}" y="${cy-2}" font-size="${w<92?10:12}" font-weight="700" fill="#fff" text-anchor="middle">${esc(w<104?short(name):name)}</text><text x="${x}" y="${cy+12}" font-size="9" fill="#fff" text-anchor="middle" opacity=".9">${esc(sub)}</text></g>`;
+ const later=[];   // DCI and edge drawing waits until every fabric has a position
+ for(const row of rows){
+  const nf=row.filter(i=>i.f).length,hasCore=row.some(i=>i.dci),gaps=(row.length-1)*24;
+  const fw=Math.min(560,(W-2*PAD-gaps-(hasCore?CW:0))/nf);
+  const total=nf*fw+(hasCore?CW:0)+gaps;let x=(W-total)/2;
+  const rowEdge=row.some(i=>i.f&&edgeOf[i.f]);
+  for(const it of row){
+   if(it.dci){later.push({dci:it.dci,x:x+CW/2,y:y+152});x+=CW+24;continue}
+   const n=it.f,st=d.fabric[n],bx=x;
+   h+=`<g data-go="${esc(n)}"><title>Open fabric ${esc(ovTitle(n))}</title><rect x="${bx}" y="${y}" width="${fw}" height="${FH}" rx="10" fill="transparent" stroke="var(--line)" stroke-dasharray="4 4"/><text x="${bx+12}" y="${y+22}" font-size="15" font-weight="800" fill="var(--ink)">${esc(ovTitle(n))}</text>`;
+   if(st){const s=st.summary,ok=st.switches.every(z=>z.status==='ok');
+    h+=`<text x="${bx+fw-12}" y="${y+22}" font-size="11" fill="${ok?'var(--soft)':'var(--bad)'}" text-anchor="end">${s.links[0]}/${s.links[1]} links, ${s.healthy}/${s.switches[1]} healthy</text></g>`;
+    const sp=st.switches.filter(z=>z.role==='spine');let lf=st.switches.filter(z=>z.role!=='spine');
+    const bl=lf.filter(z=>borders.has(z.name)),ol=lf.filter(z=>!borders.has(z.name));
+    lf=it.side==='left'?[...bl,...ol]:[...ol,...bl];
+    const nw=Math.min(118,(fw-16)/Math.max(sp.length,lf.length,1)-8);
+    const place=(arr,cy)=>arr.forEach((z,i)=>{pos[z.name]={x:bx+fw*(i+.5)/arr.length,y:cy,w:nw,fab:n}});
+    place(sp,y+64);place(lf,y+152);
+    for(const l of st.links){const a=pos[l.a],b=pos[l.b];if(!a||!b)continue;const [t,u]=a.y<b.y?[a,b]:[b,a];
+     h+=`<line x1="${t.x}" y1="${t.y+NH/2}" x2="${u.x}" y2="${u.y-NH/2}" stroke="${col[l.state]}" stroke-width="${l.state==='up'?1.6:3}" stroke-dasharray="${dash[l.state]}"><title>${esc(l.a)} ${esc(l.a_port)} to ${esc(l.b)} ${esc(l.b_port)}: ${esc(l.state)}</title></line>`}
+    for(const z of [...sp,...lf]){const p=pos[z.name],isB=borders.has(z.name);
+     h+=node(n+'|'+z.name,p.x,p.y,nw,z.name,isB?'border':z.mgmt,z.status,isB,`${z.name} (${isB?'border leaf':z.role}, ${z.mgmt}): ${z.status}`)}
+    h+=`<text x="${bx+8}" y="${y+FH-8}" font-size="10" fill="var(--soft)">spines above, leaves below</text>`;
+   }else h+=`<text x="${bx+fw/2}" y="${y+FH/2}" font-size="12" fill="var(--bad)" text-anchor="middle">Could not be read</text></g>`;
+   if(edgeOf[n])later.push({edge:edgeOf[n],fab:n,bx,fw,y:y+FH});
+   x+=fw+24;
+  }
+  y+=FH+(rowEdge?EH:0)+GAP;
+ }
+ for(const L of later){
+  if(L.dci){
+   const v=d.dci[L.dci],go='dci:'+L.dci;
+   if(!v){h+=node(go,L.x,L.y,140,'DCI','not read','unknown',false,ovLabel('dci',L.dci)+': could not be read');continue}
+   const core=v.switches.find(z=>z.role==='core'),s=v.summary;
+   for(const l of v.links){const bn=borders.has(l.a)?l.a:l.b,a=pos[bn];if(!a)continue;
+    const est=l.tenants.reduce((k,t)=>k+['a_bgp','b_bgp'].filter(q=>String(t[q].state).toLowerCase()==='established').length,0)/2;
+    const dir=a.x<L.x?1:-1,x1=a.x+dir*a.w/2,x2=L.x-dir*70;
+    h+=`<g data-go="${esc(go)}"><title>${esc(l.a)} ${esc(l.a_port)} to ${esc(l.b)} ${esc(l.b_port)}: ${esc(l.state)}, ${Math.floor(est)}/${l.tenants.length} tenants up</title><line x1="${x1}" y1="${a.y}" x2="${x2}" y2="${L.y}" stroke="${col[l.state]}" stroke-width="${l.state==='up'?3:4}" stroke-dasharray="${dash[l.state]}"/></g>`;
+    h+=`<text x="${(x1+x2)/2}" y="${L.y-8}" font-size="10" fill="var(--soft)" text-anchor="middle">${Math.floor(est)}/${l.tenants.length}</text>`}
+   if(core)h+=node(go+'|'+core.name,L.x,L.y,140,core.name,`DCI, AS ${core.asn??'-'}`,core.status,false,`${core.name}: open ${ovLabel('dci',L.dci)}`);
+   h+=`<text x="${L.x}" y="${L.y-34}" font-size="12" font-weight="800" fill="var(--ink)" text-anchor="middle">${esc(ovLabel('dci',L.dci))}</text>`;
+   h+=`<text x="${L.x}" y="${L.y+36}" font-size="11" fill="var(--soft)" text-anchor="middle">eBGP ${s.sessions[0]}/${s.sessions[1]}</text>`;
+   h+=`<text x="${L.x}" y="${L.y+51}" font-size="11" fill="${s.rtt==null?'var(--soft)':'var(--ink)'}" text-anchor="middle">${s.rtt==null?'no ping yet':'DC to DC '+s.rtt.toFixed(1)+' ms'}</text>`;
+   continue;
+  }
+  const v=d.edge[L.edge],go='edge:'+L.edge,fy=L.y+62;
+  const bname=v&&(v.switches.find(z=>z.role==='border')||{}).name,b=bname&&pos[bname];
+  const fx=b?b.x:L.bx+L.fw/2,toR=fx<L.bx+L.fw-170,ix=fx+(toR?175:-175);
+  if(!v){h+=node(go,fx,fy,140,'Firewall','not read','unknown',false,ovLabel('edge',L.edge)+': could not be read');continue}
+  const f=v.switches.find(z=>z.role==='firewall'),s=v.summary,T=v.tenants||[];
+  const up=T.filter(t=>t.b_if==='up'&&String(t.b_bgp.state).toLowerCase()==='established').length;
+  if(b)h+=`<g data-go="${esc(go)}"><title>Tenant links ${esc(bname)} to ${esc(f?f.name:'firewall')}: ${T.map(t=>t.vrf+' '+t.b_if+', eBGP '+t.b_bgp.state).join('; ')}</title><line x1="${b.x}" y1="${b.y+NH/2}" x2="${fx}" y2="${fy-NH/2}" stroke="${lc(up,T.length)}" stroke-width="3" stroke-dasharray="${up||!T.length?'':'7 5'}"/></g><text x="${fx+8}" y="${(b.y+NH/2+fy-NH/2)/2+18}" font-size="10" fill="var(--soft)">${up}/${T.length} tenant links</text>`;
+  const out=f&&f.outside,outUp=out&&out.protocol==='up'&&out.ip!=='unassigned',inet=s.internet;
+  h+=`<g data-go="${esc(go)}"><title>Outside ${out?esc(out.ip):'-'}; ${inet[0]}/${inet[1]} tenants reach the internet</title><line x1="${fx+(toR?70:-70)}" y1="${fy}" x2="${ix+(toR?-62:62)}" y2="${fy}" stroke="${outUp?lc(inet[0],inet[1]):'var(--bad)'}" stroke-width="3" stroke-dasharray="${outUp?'':'7 5'}"/></g>`;
+  h+=`<text x="${(fx+ix)/2}" y="${fy+30}" font-size="10" fill="var(--soft)" text-anchor="middle">${out?esc(out.ip):''}</text>`;
+  if(f)h+=node(go+'|'+f.name,fx,fy,140,f.name,`${v.role==='standby'?(s.active?'standby, ACTIVE':'standby'):'firewall'}, AS ${f.asn??'-'}`,f.status,false,`${f.name}: open ${ovLabel('edge',L.edge)}`);
+  h+=`<g data-go="${esc(go)}"><title>Internet: ${inet[0]}/${inet[1]} tenants out${s.rtt!=null?', worst '+s.rtt.toFixed(1)+' ms':''}</title><ellipse cx="${ix}" cy="${fy}" rx="62" ry="30" fill="var(--card)" stroke="${lc(inet[0],inet[1])}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${ix}" y="${fy-3}" font-size="12" font-weight="700" fill="var(--ink)" text-anchor="middle">Internet</text><text x="${ix}" y="${fy+12}" font-size="10" fill="var(--soft)" text-anchor="middle">${inet[1]?`${inet[0]}/${inet[1]} out${s.rtt!=null?', '+s.rtt.toFixed(0)+' ms':''}`:'no tenant out'}</text></g>`;
+ }
+ const H=Math.max(y-GAP+PAD,200);
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';svg.innerHTML=h;
 }
 
 // ---------- DCI view: border switches, the DCI switch and the eBGP session in every tenant ----------
@@ -277,10 +500,10 @@ function detailDci(sw){
  if(!ROUTES[sw.name])loadRoutes(sw.name);else showRoutes(sw.name);
 }
 async function loadRoutes(name){
- const dn=$('fabric').value.slice(4);
+ const [kind,...rest]=$('fabric').value.split(':'),dn=rest.join(':');
  ROUTES[name]={loading:true};if($('rmsg'))$('rmsg').textContent='Reading...';
  try{
-  const r=await fetch(`/api/dci/${encodeURIComponent(dn)}/routes/${encodeURIComponent(name)}`,{cache:'no-store'});
+  const r=await fetch(`/api/${kind}/${encodeURIComponent(dn)}/routes/${encodeURIComponent(name)}`,{cache:'no-store'});
   if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
   ROUTES[name]=await r.json();
  }catch(e){ROUTES[name]={error:e.message}}
@@ -293,9 +516,10 @@ function showRoutes(name){
  if(!R||R.loading){msg.textContent='Reading...';box.innerHTML='';return}
  if(R.error){msg.textContent='';box.innerHTML=`<p class="poor">${esc(R.error)}</p>`;return}
  msg.textContent=`Read ${new Date(R.read_at*1000).toLocaleTimeString()}`;
+ if(R.text!==undefined){box.innerHTML=`<pre class="fwtext">${esc(R.text)}</pre>`;return}
  const v=RVRF[name]&&R.vrfs.some(x=>x.vrf===RVRF[name])?RVRF[name]:(R.vrfs[0]||{}).vrf;
  const cur=R.vrfs.find(x=>x.vrf===v);
- const kind=p=>{const pr=String(p.proto||'');if(pr.startsWith('bgp'))return p.type==='external'?'eBGP (DCI)':p.encap?'iBGP (EVPN)':'iBGP';if(pr==='direct'||pr==='local')return pr;if(pr.startsWith('hmm'))return 'host (local)';if(pr.startsWith('am'))return 'host (ARP)';return pr};
+ const kind=p=>{const pr=String(p.proto||'');if(pr.startsWith('bgp'))return p.type==='external'?(DATA&&DATA.kind==='edge'?'eBGP (firewall)':'eBGP (DCI)'):p.encap?'iBGP (EVPN)':'iBGP';if(pr==='direct'||pr==='local')return pr;if(pr.startsWith('hmm'))return 'host (local)';if(pr.startsWith('am'))return 'host (ARP)';return pr};
  const rows=(cur?cur.routes:[]).flatMap(r=>r.paths.length?r.paths.map((p,i)=>`<tr>${i===0?`<td rowspan="${r.paths.length}"><b>${esc(r.prefix)}</b></td>`:''}<td>${esc(p.via||'-')}${p.vrf&&p.vrf!==v?` <span class="muted">(vrf ${esc(p.vrf)})</span>`:''}</td><td>${esc(p.ifname||(p.encap?'VXLAN '+(p.segid||''):'-'))}</td><td>${esc(kind(p))}</td><td>${esc(p.pref??'-')}/${esc(p.metric??'-')}</td><td>${esc(dur(p.uptime))}</td></tr>`):[`<tr><td><b>${esc(r.prefix)}</b></td><td colspan="5">-</td></tr>`]);
  box.innerHTML=`<div class="rtabs" role="group" aria-label="Tenant">${R.vrfs.map(x=>`<button type="button" data-rvrf="${esc(x.vrf)}" data-rsw="${esc(name)}" aria-pressed="${x.vrf===v}">${esc(x.vrf)} (${x.routes.length})</button>`).join('')}</div>`
   +(rows.length?`<div class="scroll"><table><thead><tr><th>Prefix</th><th>Next hop</th><th>Interface</th><th>Learned by</th><th>Pref/metric</th><th>Age</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="muted">No routes in this tenant.</p>');
@@ -304,9 +528,100 @@ document.addEventListener('click',e=>{
  const r=e.target.closest('[data-routes]');if(r){loadRoutes(r.dataset.routes);showRoutes(r.dataset.routes);return}
  const t=e.target.closest('[data-rvrf]');if(t){RVRF[t.dataset.rsw]=t.dataset.rvrf;showRoutes(t.dataset.rsw)}
 });
-function renderPings(){
+// ---------- Edge view: border switch, firewall (ASAv), tenants, policy and the internet ----------
+function renderEdge(){
+ const d=DATA,s=d.summary;
+ const tile=(label,[a,b])=>`<div class="tile${a<b?' bad':''}"><span>${label}</span><b>${a} / ${b}</b></div>`;
+ const one=(label,v,bad)=>`<div class="tile${bad?' bad':''}"><span>${label}</span><b>${v}</b></div>`;
+ $('tiles').innerHTML=tile('Devices reachable',s.switches)+tile('Devices healthy',[s.healthy,s.switches[1]])+tile('eBGP session ends Established',s.sessions)
+  +tile('Tenants reaching the internet',s.internet)+one('Internet round trip, worst',s.rtt==null?'-':s.rtt.toFixed(1)+' ms',s.rtt==null&&s.internet[1]>0)
+  +one('NAT translations',s.xlate??'-')+one('Firewall connections',s.conn??'-')+one('Packets denied by policy',s.denied??'-')
+  +one('Role',d.role==='standby'?(s.active?`standby, ACTIVE for ${s.active}`:'standby, idle'):(s.active===d.tenants.length?'primary, active':`primary, active for ${s.active??0}/${d.tenants.length}`),d.role==='standby'?s.active>0:s.active<d.tenants.length);
+ drawEdge();
+ const probs=d.switches.flatMap(sw=>(sw.problems||[]).map(p=>`<li><b>${esc(sw.name)}</b>: ${esc(p)}</li>`));
+ const notes=d.switches.filter(sw=>sw.stale).map(sw=>`<li class="note"><b>${esc(sw.name)}</b> did not answer the last read (${esc(sw.stale.error)}). Showing its data from ${sw.stale.age} s ago.</li>`);
+ $('problems').innerHTML=probs.join('')+notes.join('')||`<li class="okmsg">No problems: every tenant link and eBGP session is up${s.internet[1]?', and every tenant allowed out reaches the internet':''}.</li>`;
+ const sb=$('estandby');sb.hidden=d.role!=='standby';
+ if(d.role==='standby')sb.innerHTML=s.active?`<b>This standby firewall is carrying ${s.active} tenant${s.active===1?'':'s'}</b>: these pings go through it.`
+  :'This is a <b>standby</b> edge: while the primary is in use, these pings leave through the primary firewall across the DCI, so they test the path the tenants really use, not this firewall\'s own internet link.';
+ renderPings('epings');
+ const fwn=(d.switches.find(x=>x.role==='firewall')||{}).name||'firewall';
+ const inuse=t=>{const x=t.default;if(!x)return '-';if(x.via==='none')return '<span class="poor">none</span>';
+  const ok=(d.role==='standby')===(x.via!=='this firewall');
+  return `<span class="${ok?'good':'poor'}">${x.via==='this firewall'?esc(fwn):'other site'}</span>${x.via==='other site'?` <span class="muted">via ${esc(x.nh)}</span>`:''}`};
+ $('etentab').innerHTML='<thead><tr><th>Tenant</th><th>Border subinterface</th><th>Firewall interface</th><th>eBGP at border</th><th>eBGP at firewall</th><th>Default route in use</th><th>Internet</th><th>May reach</th><th>NAT (out / back)</th></tr></thead><tbody>'
+  +(d.tenants.map(t=>`<tr><td><b>${esc(t.vrf)}</b></td><td>${esc(t.b_sub)} ${esc(t.b_ip)} ${stc(t.b_if)}</td><td><b>${esc(t.nameif||'-')}</b> ${esc(t.f_ip)} ${stc(String(t.f_if).split('/')[0])}</td>`
+   +`<td>${stc(t.b_bgp.state)}${t.b_bgp.prefixes!=null?` <span class="muted">${esc(t.b_bgp.prefixes)} route${t.b_bgp.prefixes==1?'':'s'} in</span>`:''}</td><td>${stc(t.f_bgp.state)}</td><td>${inuse(t)}</td>`
+   +`<td>${t.internet?(t.ping?(t.ping.error?`<span class="poor">${esc(t.ping.error)}</span>`:`${stc(t.ping.recv?'up':'down')} ${t.ping.avg==null?'':t.ping.avg.toFixed(1)+' ms'}`):'allowed'):'<span class="muted">not allowed</span>'}</td>`
+   +`<td>${t.allow.map(esc).join(', ')||'<span class="muted">no other tenant</span>'}</td><td>${t.nat?`${t.nat.translate} / ${t.nat.untranslate}`:'-'}</td></tr>`).join('')||'<tr><td colspan="9">-</td></tr>')+'</tbody>';
+ $('eacltab').innerHTML='<thead><tr><th>Access list</th><th>Line</th><th>Action</th><th>Rule</th><th>Hits</th></tr></thead><tbody>'
+  +(d.acls.map(a=>`<tr><td>${esc(a.acl)}</td><td>${a.line}</td><td>${a.action==='deny'?'<span class="poor">deny</span>':'<span class="good">permit</span>'}</td><td><code>${esc(a.rule)}</code></td><td>${a.hits}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">No access lists read yet.</td></tr>')+'</tbody>';
+ $('swtab').innerHTML='<thead><tr><th>Device</th><th>Role</th><th>Mgmt</th><th>BGP AS</th><th>Status</th><th>Software</th><th>Uptime</th><th>CPU</th><th>Memory</th><th>Notes</th></tr></thead><tbody>'
+  +d.switches.map(sw=>`<tr class="pick${sw.name===SEL?' sel':''}" data-sw="${esc(sw.name)}" tabindex="0" aria-label="Show details for ${esc(sw.name)}"><td><b>${esc(sw.name)}</b></td><td>${sw.role==='firewall'?'firewall (ASAv)':'border switch'}</td><td>${esc(sw.mgmt)}</td><td>${esc(sw.asn??'-')}</td><td>${pill(sw.status)}${sw.stale?` <span class="muted">stale ${sw.stale.age} s</span>`:''}</td>`
+   +(sw.reachable?`<td>${esc(sw.version||'-')}</td><td>${esc(sw.uptime||'-')}</td><td>${sw.cpu_pct??'-'}%</td><td>${sw.mem_pct??'-'}%</td><td>${sw.role==='firewall'?`outside ${esc(sw.outside?sw.outside.ip:'-')}${sw.track?`, health check ${esc(sw.track.target)} <span class="${sw.track.state==='up'?'good':'poor'}">${esc(sw.track.state)}</span>`:''}`:''}</td>`:'<td colspan="5" class="poor">Not reachable</td>')+'</tr>').join('')+'</tbody>';
+ if(SEL)detail(SEL);
+}
+function drawEdge(){
+ const svg=$('topo'),W=svg.clientWidth||700,H=330,d=DATA;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const fill={ok:'var(--teal)',degraded:'var(--amber)',down:'var(--bad)'};
+ const b=d.switches.find(x=>x.role==='border'),f=d.switches.find(x=>x.role==='firewall');
+ const bw=Math.min(170,(W-80)/3-30),xs=[W*0.18,W*0.5,W*0.82],y=165;
+ const allUp=d.tenants.length&&d.tenants.every(t=>t.b_if==='up'&&String(t.b_bgp.state).toLowerCase()==='established');
+ const anyUp=d.tenants.some(t=>t.b_if==='up');
+ const lc=allUp?'var(--ok)':anyUp?'var(--amber)':'var(--bad)',ld=allUp||anyUp?'':'7 5';
+ const out=f&&f.outside,outUp=out&&out.protocol==='up'&&out.ip!=='unassigned';
+ const inet=d.summary.internet,ic=!inet[1]?'var(--soft)':inet[0]===inet[1]?'var(--ok)':inet[0]?'var(--amber)':'var(--bad)';
+ let h=`<rect x="${xs[0]-bw/2-14}" y="40" width="${bw+28}" height="${H-80}" rx="10" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/><text x="${xs[0]}" y="62" font-size="14" font-weight="800" fill="var(--ink)" text-anchor="middle">${esc(String(d.fabric||'').toUpperCase())}</text>`;
+ h+=`<text x="${xs[0]}" y="${H-52}" font-size="11" fill="var(--soft)" text-anchor="middle">${d.tenants.map(t=>esc(t.vrf)).join(', ')}</text>`;
+ h+=`<line x1="${xs[0]+bw/2}" y1="${y}" x2="${xs[1]-bw/2}" y2="${y}" stroke="${lc}" stroke-width="${allUp?3:4}" stroke-dasharray="${ld}"><title>Tenant links: ${d.tenants.map(t=>t.vrf+' '+t.b_if+', eBGP '+t.b_bgp.state).join('; ')}</title></line>`;
+ h+=`<text x="${(xs[0]+xs[1])/2}" y="${y+42}" font-size="11" fill="var(--soft)" text-anchor="middle">${d.tenants.length} tenant link${d.tenants.length===1?'':'s'}</text>`;
+ h+=`<line x1="${xs[1]+bw/2}" y1="${y}" x2="${xs[2]-60}" y2="${y}" stroke="${outUp?ic:'var(--bad)'}" stroke-width="3" stroke-dasharray="${outUp?'':'7 5'}"><title>Outside: ${out?esc(out.ip)+' '+esc(out.protocol):'unknown'}</title></line>`;
+ h+=`<text x="${(xs[1]+bw/2+xs[2]-60)/2}" y="${y+42}" font-size="11" fill="var(--soft)" text-anchor="middle">outside ${out?esc(out.ip):'-'}</text>`;
+ for(const [sw,x] of [[b,xs[0]],[f,xs[1]]]){if(!sw)continue;
+  h+=`<g class="node" tabindex="0" role="button" data-sw="${esc(sw.name)}" aria-label="${esc(sw.name)}: ${esc(sw.status)}"><rect x="${x-bw/2}" y="${y-22}" width="${bw}" height="44" rx="7" fill="${fill[sw.status]||'var(--soft)'}"${sw.name===SEL?' stroke="var(--ink)" stroke-width="3"':''}/><text x="${x}" y="${y-3}" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">${esc(sw.name)}</text><text x="${x}" y="${y+13}" font-size="10" fill="#fff" text-anchor="middle" opacity=".9">${sw.role==='firewall'?(d.role==='standby'?'standby, ':'ASAv, '):''}AS ${esc(sw.asn??'-')}</text></g>`}
+ h+=`<ellipse cx="${xs[2]+10}" cy="${y}" rx="62" ry="36" fill="none" stroke="${ic}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${xs[2]+10}" y="${y-4}" font-size="12" font-weight="700" fill="var(--ink)" text-anchor="middle">Internet</text><text x="${xs[2]+10}" y="${y+12}" font-size="10" fill="var(--soft)" text-anchor="middle">${inet[1]?`${inet[0]}/${inet[1]} tenants out`:'no tenant out'}</text>`;
+ svg.innerHTML=h;
+}
+const FWVIEWS=[['route','Routes'],['nat','NAT rules'],['xlate','Translations'],['conn','Connections'],['acl','Access lists'],['bgp','BGP table']];
+const FWTEXT={};
+function detailEdge(sw){
+ $('detailsec').hidden=false;$('dtitle').textContent=`${sw.name} (${sw.role==='firewall'?'firewall':'border switch'}, ${sw.mgmt})`;
+ if(!sw.reachable){$('detail').innerHTML=`<p class="poor">${esc((sw.problems||[]).join(' '))}</p>`;return}
+ const t=DATA.tenants;
+ const head=`<p class="muted" style="margin-top:0">${esc(sw.version||'-')}, up ${esc(sw.uptime||'-')}, CPU ${sw.cpu_pct??'-'}%, memory ${sw.mem_pct??'-'}%. Read ${Math.round(DATA.age)} s ago.</p>`;
+ if(sw.role==='border'){
+  $('detail').innerHTML=head+`<div class="scroll"><table><thead><tr><th>Tenant</th><th>Subinterface</th><th>eBGP to ${esc(DATA.switches.find(x=>x.role==='firewall')?.name||'firewall')}</th><th>Routes in</th><th>Up for</th></tr></thead><tbody>${t.map(r=>`<tr><td>${esc(r.vrf)}</td><td>${esc(r.b_sub)} ${stc(r.b_if)}</td><td>${stc(r.b_bgp.state)}</td><td>${esc(r.b_bgp.prefixes??'-')}</td><td>${esc(r.b_bgp.uptime||'-')}</td></tr>`).join('')}</tbody></table></div>`
+   +`<div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px"><h3 style="margin:0">Routing tables</h3><button type="button" class="btn" data-routes="${esc(sw.name)}">Read again</button><span class="muted" id="rmsg"></span></div><div id="rtables"></div>`;
+  if(!ROUTES[sw.name])loadRoutes(sw.name);else showRoutes(sw.name);
+  return;
+ }
+ const cur=FWTEXT._view||'route';
+ $('detail').innerHTML=head+`<p style="margin:0 0 6px">Outside <b>${esc(sw.outside?sw.outside.ip:'-')}</b>, ${esc(sw.xlate??'-')} translations, ${esc(sw.conn??'-')} connections.</p>`
+  +`<div class="rtabs" role="group" aria-label="Firewall view">${FWVIEWS.map(([k,l])=>`<button type="button" data-fwv="${k}" aria-pressed="${k===cur}">${l}</button>`).join('')}<button type="button" class="btn" data-fwv="${cur}" data-again="1">Read again</button></div><span class="muted" id="fwmsg"></span><div id="fwbox"></div>`;
+ if(FWTEXT[cur])showFw(cur);else loadFw(cur);
+}
+async function loadFw(what){
+ const dn=$('fabric').value.slice(5);FWTEXT._view=what;FWTEXT[what]={loading:true};showFw(what);
+ try{
+  const r=await fetch(`/api/edge/${encodeURIComponent(dn)}/firewall/${what}`,{cache:'no-store'});
+  if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
+  FWTEXT[what]=await r.json();
+ }catch(e){FWTEXT[what]={error:e.message}}
+ if(FWTEXT._view===what)showFw(what);
+}
+function showFw(what){
+ const R=FWTEXT[what],box=$('fwbox'),msg=$('fwmsg');if(!box)return;
+ document.querySelectorAll('[data-fwv]:not([data-again])').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fwv===what));
+ if(!R||R.loading){msg.textContent='Reading the firewall (a few seconds)...';box.innerHTML='';return}
+ if(R.error){msg.textContent='';box.innerHTML=`<p class="poor">${esc(R.error)}</p>`;return}
+ msg.textContent=`${R.command}, read ${new Date(R.read_at*1000).toLocaleTimeString()}`;
+ box.innerHTML=`<pre class="fwtext">${esc(R.text)}</pre>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-fwv]');if(!b)return;const w=b.dataset.fwv;FWTEXT._view=w;if(b.dataset.again||!FWTEXT[w])loadFw(w);else showFw(w)});
+
+function renderPings(id='pings'){
  const ps=DATA.pings||[];
- $('pings').innerHTML=ps.map(p=>{
+ $(id).innerHTML=ps.map(p=>{
   const bad=p.error||p.loss;
   const h=p.history||[],W=300,H=60,vals=h.map(x=>x.avg).filter(v=>v!=null),mx=Math.max(1,...vals)*1.15;
   const X=i=>h.length<2?W/2:4+i*(W-8)/(h.length-1),Y=v=>H-4-(v/mx)*(H-12);
@@ -324,7 +639,18 @@ for(const id of ['topo','swtab']){
  $(id).addEventListener('click',e=>{const t=e.target.closest('[data-sw]');if(t)pick(t.dataset.sw)});
  $(id).addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const t=e.target.closest('[data-sw]');if(t){e.preventDefault();pick(t.dataset.sw)}});
 }
+// Overview: a click opens that fabric, DCI or edge, with the device selected
+function goTo(go){
+ const [v,sw]=go.split('|'),sel=$('fabric');if(![...sel.options].some(o=>o.value===v))return;
+ sel.value=v;history.replaceState(null,'','?fabric='+encodeURIComponent(v));clearView();showErr('');$('detailsec').hidden=true;SEL=sw||null;load(true);
+ window.scrollTo({top:0,behavior:'auto'});
+}
+for(const id of ['topo','swtab','problems']){
+ $(id).addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(t&&DATA&&DATA.kind==='overview'){e.preventDefault();goTo(t.dataset.go)}});
+ $(id).addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const t=e.target.closest('[data-go]');if(t&&DATA&&DATA.kind==='overview'){e.preventDefault();goTo(t.dataset.go)}});
+}
 $('refresh').addEventListener('click',()=>load(true));
+$('evfail').addEventListener('change',loadEvents);
 $('pause').addEventListener('click',()=>{PAUSED=!PAUSED;$('pause').setAttribute('aria-pressed',PAUSED);$('pause').textContent=PAUSED?'Paused':'Pause';tick()});
 $('fabric').addEventListener('change',()=>{SEL=null;$('detailsec').hidden=true;history.replaceState(null,'','?fabric='+encodeURIComponent($('fabric').value));clearView();showErr('');load(true)});
 new ResizeObserver(()=>DATA&&drawTopo()).observe($('topo'));

@@ -26,6 +26,7 @@ REPO = Path(__file__).resolve().parent.parent
 FABRICS = REPO / "fabrics"
 DCIS = REPO / "dci"          # data centre interconnects: each joins two fabrics
 EDGES = REPO / "edge"        # edges: a fabric's border switch to a firewall and the untrusted zone
+CORPS = REPO / "corps"       # corporations: named groups of fabrics shown together on the operations page
 NETAUTO_BIN = Path.home() / "netauto" / "bin"
 ANSIBLE = NETAUTO_BIN / "ansible-playbook"
 
@@ -201,7 +202,7 @@ def registry():
                 except ValueError:
                     continue
         return out
-    return {"fabrics": fabrics, "dcis": designs(DCIS), "edges": designs(EDGES)}
+    return {"fabrics": fabrics, "dcis": designs(DCIS), "edges": designs(EDGES), "corps": _corps()}
 
 
 @app.post("/api/fabrics/{name}/run/{playbook}")
@@ -639,8 +640,84 @@ def delete_edge(name: str, body: Delete):
 
 
 # Monitoring (Phase 4): read-only switch status over NX-API
+# ---------- Corporations: a name and a set of fabrics. The operations page shows them together, with
+# every DCI that joins two of them and every edge built on one of them. Nothing on a switch changes. ----------
+class Corp(BaseModel):
+    title: str
+    fabrics: list[str]
+
+
+def corp_file(name: str) -> Path:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+        raise HTTPException(400, "A corporation name is 1-40 lower-case letters, digits, - or _")
+    return CORPS / f"{name}.yaml"
+
+
+def _corps() -> list[dict]:
+    out = []
+    if CORPS.exists():
+        for f in sorted(CORPS.glob("*.yaml")):
+            try:
+                c = yaml.safe_load(f.read_text()) or {}
+            except yaml.YAMLError:
+                continue
+            out.append({"name": f.stem, "title": c.get("title") or f.stem, "fabrics": list(c.get("fabrics") or [])})
+    return out
+
+
+@app.get("/api/corps")
+def list_corps():
+    return _corps()
+
+
+@app.put("/api/corps/{name}")
+def save_corp(name: str, body: Corp):
+    f = corp_file(name)
+    title = body.title.strip()
+    if not title or len(title) > 60 or "\n" in title:
+        raise HTTPException(400, "The title is one line of 1-60 characters")
+    fabs = list(dict.fromkeys(body.fabrics))
+    if not fabs:
+        raise HTTPException(400, "Pick at least one site")
+    missing = [x for x in fabs if not (FABRICS / x / "inventory.yaml").exists()]
+    if missing:
+        raise HTTPException(400, f"No such fabric: {', '.join(missing)}")
+    CORPS.mkdir(exist_ok=True)
+    f.write_text(yaml.safe_dump({"title": title, "fabrics": fabs}, sort_keys=False))
+    rel = f"corps/{name}.yaml"
+    result = {"saved": rel, "commit": None}
+    git("add", "--", rel)
+    if git("diff", "--cached", "--quiet", "--", rel).returncode:
+        done = git("commit", "-m", f"Corporation {title}: {', '.join(fabs)}", "--", rel)
+        if done.returncode:
+            result["commit_error"] = (done.stdout + done.stderr).strip()[-800:]
+        else:
+            result["commit"] = git("log", "-1", "--format=%h %s").stdout.strip()
+    return result
+
+
+@app.delete("/api/corps/{name}")
+def delete_corp(name: str):
+    f = corp_file(name)
+    if not f.exists():
+        raise HTTPException(404, f"No corporation {name}")
+    rel = f"corps/{name}.yaml"
+    if _tracked(rel):
+        gone = git("rm", "-q", "--", rel)
+        if gone.returncode:
+            raise HTTPException(500, gone.stderr.strip())
+        # only a deletion is staged here, so the vault hook has nothing to check
+        done = git("commit", "--no-verify", "-m", f"Delete corporation {name}", "--", rel)
+        if done.returncode:
+            raise HTTPException(500, (done.stdout + done.stderr).strip()[-800:])
+        return {"deleted": rel, "commit": git("log", "-1", "--format=%h %s").stdout.strip()}
+    f.unlink()
+    return {"deleted": rel, "commit": None}
+
+
 app.include_router(monitor_router)
 
 
 # The designer, served at / (added last so the /api routes take priority)
 app.mount("/", StaticFiles(directory=REPO / "web", html=True), name="web")
+

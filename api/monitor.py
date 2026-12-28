@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException
 REPO = Path(__file__).resolve().parent.parent
 FABRICS = REPO / "fabrics"
 DCIS = REPO / "dci"
+EDGES = REPO / "edge"
 NETAUTO_BIN = Path.home() / "netauto" / "bin"
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
 
@@ -282,7 +283,7 @@ async def _poll(d: Path) -> dict:
     for n, res in zip(names, results):
         sw = design[n]
         role = sw.get("role", "unknown")
-        entry = {"name": n, "role": role, "mgmt": sw["mgmt"]}
+        entry = {"name": n, "role": role, "mgmt": sw["mgmt"], "border": bool(sw.get("border"))}
         now = time.time()
         if isinstance(res, Exception):
             _fails[n] = _fails.get(n, 0) + 1
@@ -624,7 +625,319 @@ async def dci_status(name: str, fresh: bool = False):
         else:
             data = await _poll_dci(d)
             _cache[key] = (time.time(), data)
+            _observe(key, _dci_facts(data))
     return {**data, "age": round(time.time() - data["polled_at"], 1)}
+
+
+# ---------- Edge: a fabric's border switch, the firewall (ASAv) and the untrusted zone ----------
+# The border switch is read over NX-API like any switch. The ASA has no NX-API, so it is read through
+# Ansible (cisco.asa.asa_command), with exactly the login and settings the edge playbooks use.
+FW_COMMANDS = ["show version", "show cpu usage", "show memory", "show interface ip brief", "show bgp summary",
+               "show nat", "show xlate count", "show conn count"]
+FW_SHOW = {"route": "show route", "nat": "show nat detail", "xlate": "show xlate", "conn": "show conn",
+           "bgp": "show bgp", "acl": "show access-list"}
+
+
+def _edge_dir(name: str) -> Path:
+    if not NAME.match(name):
+        raise HTTPException(400, "Bad edge name")
+    d = EDGES / name
+    if not (d / "inventory.yaml").exists():
+        raise HTTPException(404, f"No edge called {name}")
+    return d
+
+
+def _asa(d: Path, host: str, commands: list[str]) -> list[str]:
+    """Run show commands on the ASA through Ansible; returns one text block per command."""
+    env = {**os.environ, "ANSIBLE_NOCOLOR": "1", "ANSIBLE_DEPRECATION_WARNINGS": "0", "ANSIBLE_LOAD_CALLBACK_PLUGINS": "1",
+           "ANSIBLE_STDOUT_CALLBACK": "json", "PATH": f"{NETAUTO_BIN}:{os.environ.get('PATH', '')}"}
+    r = subprocess.run([str(NETAUTO_BIN / "ansible"), host, "-i", str(d / "inventory.yaml"),
+                        "-m", "cisco.asa.asa_command", "-a", json.dumps({"commands": commands})],
+                       cwd=REPO, env=env, capture_output=True, text=True, timeout=TIMEOUT * 2)
+    try:
+        res = json.loads(r.stdout[r.stdout.index("{"):])["plays"][0]["tasks"][0]["hosts"][host]
+    except Exception:
+        raise RuntimeError(f"no answer from Ansible (exit code {r.returncode})")
+    if res.get("failed") or res.get("unreachable"):
+        msg = str(res.get("msg") or "failed")
+        raise RuntimeError(msg.splitlines()[0][:200])
+    return [str(x) for x in res.get("stdout") or []]
+
+
+def _asa_parse(out: list[str]) -> dict:
+    ver, cpu, mem, ifs, bgp, nat, xlate, conn = (out + [""] * 8)[:8]
+    st = {"version": None, "uptime": None, "cpu_pct": None, "mem_pct": None, "interfaces": {}, "bgp": {},
+          "nat": [], "xlate": None, "conn": None}
+    m = re.search(r"Software Version (\S+)", ver)
+    st["version"] = m and m[1]
+    m = re.search(r"^\S+ up (.+)$", ver, re.M)
+    st["uptime"] = m and m[1].strip()
+    m = re.search(r"5 seconds = (\d+)%", cpu)
+    st["cpu_pct"] = m and int(m[1])
+    m = re.search(r"Used memory:.*\((\d+)%\)", mem)
+    st["mem_pct"] = m and int(m[1])
+    for line in ifs.splitlines()[1:]:
+        p = line.split()
+        if len(p) >= 6:
+            st["interfaces"][p[0]] = {"ip": p[1], "state": " ".join(p[4:-1]), "protocol": p[-1]}
+    for line in bgp.splitlines():
+        p = line.split()
+        if len(p) >= 10 and re.match(r"^\d+\.\d+\.\d+\.\d+$", p[0]):
+            last = p[-1]
+            st["bgp"][p[0]] = {"asn": p[2], "uptime": p[-2], "state": "Established" if last.isdigit() else last,
+                               "prefixes": int(last) if last.isdigit() else 0}
+    cur = None
+    for line in nat.splitlines():
+        m = re.match(r"^\s*\d+ \((\S+)\) to \((\S+)\) (.*)$", line)
+        if m:
+            cur = {"from": m[1], "to": m[2], "rule": m[3].strip(), "translate": 0, "untranslate": 0}
+            st["nat"].append(cur)
+            continue
+        m = re.search(r"translate_hits = (\d+), untranslate_hits = (\d+)", line)
+        if m and cur:
+            cur["translate"], cur["untranslate"] = int(m[1]), int(m[2])
+    for key, text in (("xlate", xlate), ("conn", conn)):
+        m = re.search(r"(\d+) in use", text)
+        st[key] = m and int(m[1])
+    return st
+
+
+def _acl_rows(text: str) -> list:
+    """Top-level lines of 'show access-list X' with their hit counts (the expanded child lines are skipped)."""
+    rows = []
+    for line in text.splitlines():
+        m = re.match(r"^access-list (\S+) line (\d+) extended (permit|deny) (.*?)\s*\(hitcnt=(\d+)\)", line)
+        if m:
+            rows.append({"acl": m[1], "line": int(m[2]), "action": m[3], "rule": m[4], "hits": int(m[5])})
+    return rows
+
+
+def _default_nh(body) -> str | None:
+    """Next hop of the best 0.0.0.0/0 path in a 'show ip route 0.0.0.0/0 vrf X' NX-API body."""
+    def rows(x):
+        return x if isinstance(x, list) else [x] if x else []
+    try:
+        for v in rows(body["TABLE_vrf"]["ROW_vrf"]):
+            for a in rows(v["TABLE_addrf"]["ROW_addrf"]):
+                for p in rows(a["TABLE_prefix"]["ROW_prefix"]):
+                    paths = rows(p["TABLE_path"]["ROW_path"])
+                    best = [x for x in paths if str(x.get("ubest")).lower() == "true"] or paths
+                    if best:
+                        return best[0].get("ipnexthop")
+    except (KeyError, TypeError):
+        return None
+    return None
+
+
+async def _poll_edge(d: Path) -> dict:
+    design = _design(d)
+    meta = {}
+    for f in sorted(d.glob("group_vars/*/edge.yaml")):
+        meta.update((yaml.safe_load(f.read_text()) or {}).get("edge") or {})
+    border = next((n for n in design if design[n].get("edge_role") == "border"), None)
+    role = meta.get("role") or "primary"
+    fw = next((n for n in design if design[n].get("edge_role") == "firewall"), None)
+    auth = _credentials(d)
+    links = (design.get(border) or {}).get("edge_links") or []
+    fwl = {l["vrf"]: l for l in (design.get(fw) or {}).get("edge_links") or []}
+    track_ip = (design.get(fw) or {}).get("track_ip")
+    acl_names = [f"{l['vrf']}_IN" for l in links if VRF.match(str(l["vrf"]))]
+
+    async def read_border():
+        cmds = {**DCI_COMMANDS, **{f"default:{l['vrf']}": f"show ip route 0.0.0.0/0 vrf {l['vrf']}"
+                                   for l in links if VRF.match(str(l["vrf"]))}}
+        async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+            return await _nxapi_retry(client, design[border]["mgmt"], auth, cmds)
+
+    async def read_fw():
+        cmds = FW_COMMANDS + [f"show access-list {a}" for a in acl_names] + (["show track 10"] if track_ip else [])
+        return await asyncio.to_thread(_asa, d, fw, cmds)
+
+    async def ping(l):
+        res = {"src": border, "dst": "internet", "vrf": l["vrf"], "src_ip": l.get("source"), "dst_ip": meta.get("test_ip", "8.8.8.8")}
+        try:
+            if not (IPV4.match(str(res["src_ip"])) and IPV4.match(str(res["dst_ip"]))):
+                raise RuntimeError("no source or test address")
+            async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+                text = await _ascii(client, design[border]["mgmt"], auth,
+                                    f"ping {res['dst_ip']} vrf {l['vrf']} source {res['src_ip']} count 5 timeout 1")
+            res.update(_parse_ping(text))
+            if res["sent"] is None:
+                res["error"] = "could not read the ping result"
+        except Exception as e:
+            res["error"] = _why(e) if not isinstance(e, RuntimeError) else str(e)
+        return res
+
+    out = await asyncio.gather(read_border(), read_fw(), *[ping(l) for l in links if l.get("internet")],
+                               return_exceptions=True)
+    now = time.time()
+    braw, fraw, pings = out[0], out[1], list(out[2:])
+    braw, bstale = _keep(f"edge:{d.name}:{border}", braw, now)
+    fraw, fstale = _keep(f"edge:{d.name}:{fw}", fraw, now)
+
+    switches = []
+    # border switch
+    b = {"name": border, "role": "border", "mgmt": design[border]["mgmt"], "asn": design[border].get("bgp_asn")}
+    if bstale:
+        b["stale"] = bstale
+    bst, bbgp = None, {}
+    if isinstance(braw, Exception):
+        b.update(reachable=False, status="down", problems=[f"Not reachable over NX-API: {_why(braw)}"])
+    else:
+        bst, bbgp = _parse(braw), _bgp_vrf(braw.get("bgp_vrf"))
+        b.update(reachable=True, version=bst["version"], uptime=bst["uptime"], cpu_pct=bst["cpu_pct"], mem_pct=bst["mem_pct"])
+    switches.append(b)
+    # firewall
+    f = {"name": fw, "role": "firewall", "mgmt": design[fw]["mgmt"], "asn": design[fw].get("bgp_asn")}
+    if fstale:
+        f["stale"] = fstale
+    fst, acls = None, []
+    if isinstance(fraw, Exception):
+        f.update(reachable=False, status="down", problems=[f"Not reachable through Ansible: {fraw}"])
+    else:
+        fst = _asa_parse(fraw[:len(FW_COMMANDS)])
+        for t in fraw[len(FW_COMMANDS):len(FW_COMMANDS) + len(acl_names)]:
+            acls += _acl_rows(t)
+        if track_ip:
+            m = re.search(r"Reachability is (\w+)", fraw[-1] if len(fraw) > len(FW_COMMANDS) + len(acl_names) else "")
+            f["track"] = {"target": track_ip, "state": m[1].lower() if m else "unknown"}
+        f.update(reachable=True, version=fst["version"], uptime=fst["uptime"], cpu_pct=fst["cpu_pct"], mem_pct=fst["mem_pct"],
+                 xlate=fst["xlate"], conn=fst["conn"])
+    switches.append(f)
+
+    # one row per tenant: border subinterface, eBGP both ends, firewall interface, NAT, ping
+    tenants, problems_b, problems_f = [], [], []
+    outside = (fst or {}).get("interfaces", {}).get(str(design[fw].get("outside_port")))
+    for l in links:
+        v, fl = l["vrf"], fwl.get(l["vrf"], {})
+        sub = f"{l['port']}.{l['dot1q']}"
+        bi = _iface(bst, sub) if bst else None
+        bs = bbgp.get((v, l["peer_ip"])) if bst else None
+        fi = (fst or {}).get("interfaces", {}).get(f"{design[fw].get('inside_port')}.{l['dot1q']}")
+        fs = (fst or {}).get("bgp", {}).get(l["ip"])
+        rules = [n for n in (fst or {}).get("nat", []) if n["from"] == fl.get("nameif")]   # local tenant + sites behind a DCI
+        nat = {"translate": sum(n["translate"] for n in rules), "untranslate": sum(n["untranslate"] for n in rules),
+               "rules": len(rules)} if rules else None
+        pg = next((p for p in pings if isinstance(p, dict) and p["vrf"] == v), None)
+        row = {"vrf": v, "nameif": fl.get("nameif"), "dot1q": l["dot1q"], "b_sub": sub, "b_ip": l["ip"], "f_ip": l["peer_ip"],
+               "b_if": bi["state"] if bi else ("unknown" if not bst else "missing"),
+               "f_if": (fi["state"] + "/" + fi["protocol"]) if fi else ("unknown" if not fst else "missing"),
+               "b_bgp": bs or {"state": "unknown" if not bst else "not configured"},
+               "f_bgp": fs or {"state": "unknown" if not fst else "not configured"},
+               "internet": bool(l.get("internet")), "allow": fl.get("allow") or [],
+               "nat": nat, "ping": {k: pg.get(k) for k in ("sent", "recv", "loss", "min", "avg", "max", "error")} if pg else None}
+        # Which default route the border is using: this firewall, or one from across the DCI (active/standby)
+        if bst:
+            nh = _default_nh(braw.get(f"default:{v}"))
+            row["default"] = {"nh": nh, "via": "none" if not nh else "this firewall" if nh == l["peer_ip"] else "other site"}
+        tenants.append(row)
+        if bst:
+            if not bi or bi["state"] != "up":
+                problems_b.append(f"{sub} ({v}) is {bi['state'] if bi else 'missing'}")
+            if str(row["b_bgp"].get("state")).lower() != "established":
+                problems_b.append(f"eBGP {v} to {fw} is {row['b_bgp'].get('state')}")
+            elif str(row["b_bgp"].get("prefixes") or "0") == "0":
+                problems_b.append(f"eBGP {v} to {fw} is up but no default route is received")
+            via = (row.get("default") or {}).get("via")
+            if via == "none":
+                problems_b.append(f"{v} has no default route: no firewall is reachable")
+            elif role == "primary" and via == "other site":
+                problems_b.append(f"{v} is using a default route from another site ({row['default']['nh']}), not {fw}: check the other edge's role")
+            elif role == "standby" and via == "this firewall":
+                problems_b.append(f"Standby {fw} is carrying {v}: the primary firewall's default route is gone (failover)")
+        if fst and (not fi or not fi["state"].startswith("up") or fi["protocol"] != "up"):
+            problems_f.append(f"Interface {row['nameif']} is {row['f_if']}")
+        if pg and (pg.get("error") or pg.get("loss")):
+            problems_b.append(f"{v} to the internet ({pg['dst_ip']}): " + (pg.get("error") or f"{pg['loss']:g}% loss"))
+    if fst:
+        if not outside or outside["ip"] in ("unassigned", "") or outside["protocol"] != "up":
+            problems_f.append("The outside interface has no address or is down (check the GNS3 NAT cable and DHCP)")
+        f["outside"] = outside
+        tr = f.get("track")
+        if tr and tr["state"] != "up":
+            problems_f.append(f"Internet health check to {tr['target']} is {tr['state']}: {fw} has withdrawn its default route")
+    for sw, pr in ((b, problems_b), (f, problems_f)):
+        if sw.get("reachable"):
+            sw["problems"] = pr
+            sw["status"] = "degraded" if pr else "ok"
+
+    # ping history per tenant
+    hist = []
+    for p in pings:
+        if not isinstance(p, dict):
+            continue
+        h = _pings.setdefault((f"edge:{d.name}", p["src"], "internet", p["vrf"]), deque(maxlen=PING_HISTORY))
+        h.append({"t": round(now), "avg": p.get("avg"), "loss": p.get("loss") if "error" not in p else 100.0})
+        hist.append({**p, "history": list(h)})
+
+    sess = [x for t in tenants for x in (t["b_bgp"], t["f_bgp"])]
+    summary = {
+        "switches": (sum(1 for s in switches if s.get("reachable")), len(switches)),
+        "healthy": sum(1 for s in switches if s.get("status") == "ok"),
+        "sessions": (sum(1 for x in sess if str(x.get("state")).lower() == "established"), len(sess)),
+        "internet": (sum(1 for p in hist if p.get("recv")), sum(1 for t in tenants if t["internet"])),
+        "rtt": max((p["avg"] for p in hist if p.get("avg") is not None), default=None),
+        "xlate": f.get("xlate"), "conn": f.get("conn"),
+        "denied": sum(a["hits"] for a in acls if a["action"] == "deny"),
+    }
+    summary["active"] = sum(1 for t in tenants if (t.get("default") or {}).get("via") == "this firewall")
+    return {"kind": "edge", "edge": d.name, "name": meta.get("name", d.name), "fabric": meta.get("fabric"), "role": role,
+            "polled_at": now, "summary": summary, "switches": switches, "tenants": tenants, "pings": hist, "acls": acls}
+
+
+@router.get("/api/edge/{name}/status")
+async def edge_status(name: str, fresh: bool = False):
+    d = _edge_dir(name)
+    key = "edge:" + name
+    lock = _locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        hit = _cache.get(key)
+        if hit and not fresh and time.time() - hit[0] < CACHE_SECONDS:
+            data = hit[1]
+        else:
+            data = await _poll_edge(d)
+            _cache[key] = (time.time(), data)
+            _observe(key, _edge_facts(data))
+    return {**data, "age": round(time.time() - data["polled_at"], 1)}
+
+
+@router.get("/api/edge/{name}/routes/{switch}")
+async def edge_routes(name: str, switch: str):
+    """Tenant routing tables on the edge's border switch (NX-API), or the firewall's routing table (text)."""
+    d = _edge_dir(name)
+    design = _design(d)
+    if switch not in design:
+        raise HTTPException(404, f"{switch} is not part of edge {name}")
+    auth = _credentials(d)
+    if design[switch].get("edge_role") == "firewall":
+        try:
+            text = (await asyncio.to_thread(_asa, d, switch, ["show route"]))[0]
+        except Exception as e:
+            raise HTTPException(502, f"Could not read {switch}: {e}")
+        return {"switch": switch, "read_at": time.time(), "text": text}
+    vrfs = sorted({str(l["vrf"]) for l in design[switch].get("edge_links") or [] if VRF.match(str(l["vrf"]))})
+    try:
+        async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+            raw = await _nxapi_retry(client, design[switch]["mgmt"], auth, {v: f"show ip route vrf {v}" for v in vrfs})
+    except Exception as e:
+        raise HTTPException(502, f"Could not read {switch}: {_why(e)}")
+    return {"switch": switch, "read_at": time.time(),
+            "vrfs": [{"vrf": v, "routes": _route_rows(raw.get(v))} for v in vrfs]}
+
+
+@router.get("/api/edge/{name}/firewall/{what}")
+async def edge_firewall_show(name: str, what: str):
+    """One read-only show command on the firewall, from a fixed list (no free-form commands)."""
+    d = _edge_dir(name)
+    if what not in FW_SHOW:
+        raise HTTPException(404, f"Unknown view {what}")
+    design = _design(d)
+    fw = next((n for n in design if design[n].get("edge_role") == "firewall"), None)
+    try:
+        text = (await asyncio.to_thread(_asa, d, fw, [FW_SHOW[what]]))[0]
+    except Exception as e:
+        raise HTTPException(502, f"Could not read {fw}: {e}")
+    return {"switch": fw, "command": FW_SHOW[what], "read_at": time.time(), "text": text}
 
 
 @router.get("/api/fabrics/{name}/status")
@@ -639,3 +952,162 @@ async def fabric_status(name: str, fresh: bool = False):
             data = await _poll(d)
             _cache[name] = (time.time(), data)
     return {**data, "age": round(time.time() - data["polled_at"], 1)}
+
+
+# ---------- Event log: what changed on the edges and DCIs, and when ----------
+# Every fresh read of an edge or a DCI is compared with the one before it; each change becomes an event
+# (a firewall taking over or handing back, a health check, an eBGP session, the internet test, a device).
+# A background task reads every edge and DCI every WATCH_SECONDS, so changes are caught with no page open.
+# Events are kept in a JSON-lines file, so they survive a restart of the service.
+EVENT_FILE = Path(os.environ.get("FABRIC_EVENT_LOG", str(Path.home() / ".local/state/fabric-platform/events.jsonl")))
+EVENT_KEEP = 5000
+WATCH_SECONDS = int(os.environ.get("FABRIC_WATCH_SECONDS", "30"))
+_events: deque = deque(maxlen=EVENT_KEEP)
+_last: dict[str, dict] = {}        # scope -> {fact key: value} from the read before
+_written = 0
+
+
+def _load_events():
+    global _written
+    try:
+        lines = EVENT_FILE.read_text().splitlines()[-EVENT_KEEP:]
+    except OSError:
+        return
+    for line in lines:
+        try:
+            _events.append(json.loads(line))
+        except ValueError:
+            pass
+    _written = len(lines)
+
+
+def _event(scope: str, device: str | None, cat: str, sev: str, text: str):
+    global _written
+    e = {"t": round(time.time(), 1), "scope": scope, "device": device, "cat": cat, "sev": sev, "text": text}
+    _events.append(e)
+    try:
+        EVENT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if _written >= 2 * EVENT_KEEP:      # trim the file now and then, keeping what is in memory
+            EVENT_FILE.write_text("".join(json.dumps(x) + "\n" for x in _events))
+            _written = len(_events)
+        else:
+            with EVENT_FILE.open("a") as f:
+                f.write(json.dumps(e) + "\n")
+            _written += 1
+    except OSError:
+        pass
+
+
+def _observe(scope: str, facts: dict):
+    """facts: key -> (value, device, category, {value: (severity, text)} or a function value -> (sev, text))."""
+    before = _last.get(scope)
+    _last[scope] = {k: v[0] for k, v in facts.items()}
+    if before is None:            # first read since the service started: this is the baseline, not a change
+        return
+    for k, (val, dev, cat, say) in facts.items():
+        if k in before and before[k] != val:
+            sev, text = say(val, before[k])
+            _event(scope, dev, cat, sev, text)
+
+
+def _up(state) -> str:
+    return "up" if str(state).lower() == "established" else str(state or "unknown")
+
+
+def _reach_facts(data: dict) -> dict:
+    return {f"reach:{sw['name']}": (bool(sw.get("reachable")), sw["name"], "device",
+            lambda v, o, n=sw["name"]: ("good", f"{n} answers again") if v else
+            ("bad", f"{n} is not reachable: " + "; ".join(sw.get("problems") or [])[:200]))
+            for sw in data.get("switches", [])}
+
+
+def _edge_facts(d: dict) -> dict:
+    facts = _reach_facts(d)
+    role = d.get("role") or "primary"
+    fw = next((x for x in d["switches"] if x["role"] == "firewall"), {})
+    b = next((x for x in d["switches"] if x["role"] == "border"), {})
+    fwn, bn = fw.get("name", "firewall"), b.get("name", "border switch")
+    for t in d.get("tenants", []):
+        v = t["vrf"]
+        if b.get("reachable") and t.get("default"):
+            via, nh = t["default"]["via"], t["default"].get("nh")
+
+            def path(val, old, v=v, nh=nh):
+                if val == "none":
+                    return "bad", f"{v} has no default route: no firewall is reachable"
+                if role == "standby":
+                    return (("bad", f"Failover: standby {fwn} now carries {v}") if val == "this firewall" else
+                            ("good", f"Failback: {v} is back on the primary firewall (via the DCI, {nh})"))
+                return (("good", f"{v} is back on {fwn}") if val == "this firewall" else
+                        ("bad", f"Failover: {v} now leaves through the other site's firewall (via the DCI, {nh})"))
+            facts[f"path:{v}"] = (via, bn, "failover", path)
+            facts[f"bgp:{v}"] = (_up(t["b_bgp"].get("state")), bn, "bgp",
+                                 lambda val, old, v=v: ("good" if val == "up" else "bad",
+                                                        f"eBGP {v} {bn} to {fwn}: {'Established' if val == 'up' else val}"))
+        p = t.get("ping")
+        if p and t.get("internet") and b.get("reachable"):
+            ok = bool(p.get("recv")) and not p.get("error")
+            facts[f"inet:{v}"] = (ok, bn, "internet",
+                                  lambda val, old, v=v, p=p: ("good", f"{v} reaches the internet again") if val else
+                                  ("bad", f"{v} lost the internet: " + (p.get("error") or f"{p.get('loss')}% loss")))
+    tr = fw.get("track")
+    if tr and fw.get("reachable"):
+        facts["track"] = (tr["state"], fwn, "failover",
+                          lambda val, old: ("good", f"Internet health check to {tr['target']} is up: {fwn} advertises its default route again")
+                          if val == "up" else ("bad", f"Internet health check to {tr['target']} is {val}: {fwn} has withdrawn its default route"))
+    return facts
+
+
+def _dci_facts(d: dict) -> dict:
+    facts = _reach_facts(d)
+    for l in d.get("links", []):
+        a, b = l.get("a"), l.get("b")
+        facts[f"link:{a}-{b}"] = (l.get("state"), a, "link",
+                                  lambda val, old, a=a, b=b: ("good" if val == "up" else "bad", f"DCI link {a} to {b}: {val}"))
+        for t in l.get("tenants", []):
+            st = f"{_up(t['a_bgp'].get('state'))}/{_up(t['b_bgp'].get('state'))}"
+            facts[f"bgp:{a}-{b}:{t['vrf']}"] = (st, a, "bgp", lambda val, old, a=a, b=b, v=t["vrf"]: (
+                "good" if val == "up/up" else "bad",
+                f"DCI eBGP {v} {a} to {b}: " + ("Established" if val == "up/up" else val.replace("/", " / "))))
+    for p in d.get("pings", []):
+        ok = bool(p.get("recv")) and not p.get("error")
+        facts[f"ping:{p['src']}-{p['dst']}:{p.get('vrf')}"] = (ok, p["src"], "ping", lambda val, old, p=p: (
+            ("good", f"{p['src']} to {p['dst']} ({p.get('vrf')}) answers again") if val else
+            ("bad", f"{p['src']} to {p['dst']} ({p.get('vrf')}): " + (p.get("error") or f"{p.get('loss')}% loss"))))
+    return facts
+
+
+@router.get("/api/events")
+def events(scope: str = "", limit: int = 300, cat: str = ""):
+    """Newest first. scope: comma-separated edge:<name> / dci:<name> (empty: all). cat: failover, ... (empty: all)."""
+    want = {x for x in scope.split(",") if x}
+    cats = {x for x in cat.split(",") if x}
+    out = [e for e in reversed(_events) if (not want or e["scope"] in want) and (not cats or e["cat"] in cats)]
+    return {"events": out[:max(1, min(limit, 2000))], "watch_seconds": WATCH_SECONDS}
+
+
+async def _watch():
+    """Read every edge and DCI on a schedule, so their changes are logged with no page open."""
+    await asyncio.sleep(10)
+    while True:
+        for base, status in ((EDGES, edge_status), (DCIS, dci_status)):
+            for d in sorted(base.glob("*/inventory.yaml")) if base.exists() else []:
+                try:
+                    await status(d.parent.name)
+                except Exception:
+                    pass        # an unreachable device is logged by the read itself; nothing else to do here
+        await asyncio.sleep(WATCH_SECONDS)
+
+
+_started = False
+
+
+@router.on_event("startup")
+async def _start_watch():
+    global _started
+    if _started:          # FastAPI can run a router's startup handler more than once
+        return
+    _started = True
+    _load_events()
+    if WATCH_SECONDS > 0:
+        asyncio.create_task(_watch())
