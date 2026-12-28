@@ -16,5 +16,7 @@
  "mtu": 1500,
  "test_ip": "8.8.8.8",
  "internet": {},
- "allow": []
+ "allow": [
+  "TENANT-A|TENANT-B"
+ ]
 }
