@@ -4,6 +4,7 @@ ansible_become: false   # the ASA logs this user straight into enable mode (aaa 
 bgp_asn: 65610
 inside_port: GigabitEthernet0/0
 outside_port: GigabitEthernet0/1
+track_ip: 192.168.1.1   # internet health check: the default route is advertised only while this answers
 outside:
   mode: dhcp
 edge_links:

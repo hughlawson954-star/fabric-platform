@@ -25,5 +25,6 @@
    "t2t": true
   }
  },
- "role": "standby"
+ "role": "standby",
+ "track": "192.168.1.1"
 }
