@@ -1,0 +1,20 @@
+{
+ "name": "DCA-EDGE",
+ "fabric": "dca",
+ "border": "DCA-BGW-01",
+ "bport": "Ethernet1/3",
+ "fw": "FW-01",
+ "mgmt": "10.50.99.93",
+ "fw_asn": 65600,
+ "inside": "GigabitEthernet0/0",
+ "outside": "GigabitEthernet0/1",
+ "omode": "dhcp",
+ "oip": "",
+ "ogw": "",
+ "pool": "172.20.0.0/24",
+ "tag": 201,
+ "mtu": 1500,
+ "test_ip": "8.8.8.8",
+ "internet": {},
+ "allow": []
+}
