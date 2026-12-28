@@ -1,0 +1,22 @@
+edge_role: border
+bgp_asn: 65400
+edge_standby: false   # standby: the firewall's default route gets local preference 50
+edge_links:
+  - port: Ethernet1/3
+    dot1q: 201
+    vrf: TENANT-A
+    ip: 172.20.0.1
+    peer: FW-01
+    peer_ip: 172.20.0.2
+    peer_asn: 65600
+    internet: true
+    source: 192.168.110.1
+  - port: Ethernet1/3
+    dot1q: 202
+    vrf: TENANT-B
+    ip: 172.20.0.5
+    peer: FW-01
+    peer_ip: 172.20.0.6
+    peer_asn: 65600
+    internet: true
+    source: 192.168.130.1
