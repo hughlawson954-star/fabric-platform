@@ -23,6 +23,11 @@
    "name": "TENANT-A",
    "l3vni": 50000,
    "l3vlan": 3000
+  },
+  {
+   "name": "TENANT-B",
+   "l3vni": 50001,
+   "l3vlan": 3001
   }
  ],
  "nets": [
@@ -39,6 +44,13 @@
    "vni": 10020,
    "gw": "192.168.120.1/24",
    "vrf": "TENANT-A"
+  },
+  {
+   "vlan": 30,
+   "name": "VLAN30",
+   "vni": 10030,
+   "vrf": "TENANT-B",
+   "gw": "192.168.130.1/24"
   }
  ],
  "borders": 1,

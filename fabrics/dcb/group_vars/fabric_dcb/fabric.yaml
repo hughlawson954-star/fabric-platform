@@ -15,6 +15,9 @@ tenant_vrfs:
   - name: TENANT-A
     l3vni: 50000
     l3vni_vlan: 3000
+  - name: TENANT-B
+    l3vni: 50001
+    l3vni_vlan: 3001
 
 tenant_networks:
   - vlan: 10
@@ -28,6 +31,12 @@ tenant_networks:
     vni: 10020
     vrf: TENANT-A
     gateway: 192.168.120.1/24
+    suppress_arp: true
+  - vlan: 30
+    name: VLAN30
+    vni: 10030
+    vrf: TENANT-B
+    gateway: 192.168.130.1/24
     suppress_arp: true
 
 # Leaf TCAM carving for ARP suppression (Nexus 9000v); takes effect after a reload - see playbooks/tcam.yaml
