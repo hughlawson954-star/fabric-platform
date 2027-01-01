@@ -1,0 +1,106 @@
+# Runs a test plan: every check in tests/<plan>/plan.yaml, on every device it names. Read-only.
+#
+# Usage (from the repo root):
+#   ansible-playbook -i tests/sarista/inventory.yaml playbooks/run_tests.yaml -e test_plan=sarista -f 20
+#   ... -e test_steps=underlay,dci      only these steps
+#   ... -e test_run=/tmp/myrun          where to keep the results (default: ~/.local/state/fabric-platform/test-runs/)
+#
+# tests/testkit.py turns the plan into one command list per device, Ansible runs them (eAPI for Arista EOS,
+# SSH for the ASA), and testkit.py scores the answers into report.json. The test page runs this same playbook.
+
+- name: Prepare the test run
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    repo: "{{ playbook_dir }}/.."
+    plan_dir: "{{ repo }}/tests/{{ test_plan }}"
+    default_run: "{{ lookup('env', 'HOME') }}/.local/state/fabric-platform/test-runs/{{ test_plan }}-{{ now(fmt='%Y%m%d-%H%M%S') }}"
+  tasks:
+    - name: Check the plan exists
+      ansible.builtin.stat:
+        path: "{{ plan_dir }}/plan.yaml"
+      register: planfile
+
+    - name: Stop if it does not
+      ansible.builtin.fail:
+        msg: "No test plan at tests/{{ test_plan }}/plan.yaml"
+      when: not planfile.stat.exists
+
+    - name: Remember where this run keeps its results
+      ansible.builtin.set_fact:
+        run_dir: "{{ test_run | default(default_run) }}"
+
+    - name: Build each device's command list from the plan
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "tests/testkit.py", "prepare", "--plan", "{{ plan_dir }}",
+               "--run", "{{ run_dir }}", "--steps", "{{ test_steps | default('') }}"]
+        chdir: "{{ repo }}"
+      changed_when: false
+
+    - name: Read the command lists
+      ansible.builtin.set_fact:
+        test_commands: "{{ lookup('file', run_dir + '/commands.json') | from_json }}"
+
+    - name: List the devices to log in to
+      ansible.builtin.set_fact:
+        test_devices: "{{ test_commands.keys() | list }}"
+
+- name: Run the checks on each device
+  hosts: "{{ hostvars['localhost']['test_devices'] | default([]) | join(',') }}"
+  gather_facts: false
+  vars:
+    run_dir: "{{ hostvars['localhost']['run_dir'] }}"
+    cmds: "{{ hostvars['localhost']['test_commands'][inventory_hostname] }}"
+  tasks:
+    - name: Ask the device
+      block:
+        - name: Arista EOS (eAPI)
+          arista.eos.eos_command:
+            commands: "{{ cmds }}"
+          register: eos
+          when: ansible_network_os == 'arista.eos.eos'
+
+        - name: Cisco ASA (SSH)
+          cisco.asa.asa_command:
+            commands: "{{ cmds | map(attribute='command') | list }}"
+          register: asa
+          when: ansible_network_os == 'cisco.asa.asa'
+
+        - name: Keep the answers
+          ansible.builtin.copy:
+            content: "{{ {'commands': cmds, 'outputs': (eos.stdout if eos is not skipped else asa.stdout)} | to_json }}"
+            dest: "{{ run_dir }}/raw/{{ inventory_hostname }}.json"
+            mode: "0600"
+          delegate_to: localhost
+
+      rescue:
+        - name: Keep the error, so the report can say what went wrong
+          ansible.builtin.copy:
+            content: "{{ {'commands': cmds, 'error': ansible_failed_result.msg | default('the device did not answer')} | to_json }}"
+            dest: "{{ run_dir }}/raw/{{ inventory_hostname }}.json"
+            mode: "0600"
+          delegate_to: localhost
+
+- name: Score the answers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Evaluate every check against the plan
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "tests/testkit.py", "evaluate",
+               "--plan", "{{ playbook_dir }}/../tests/{{ test_plan }}", "--run", "{{ run_dir }}"]
+        chdir: "{{ playbook_dir }}/.."
+      register: result
+      changed_when: false
+      failed_when: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ result.stdout_lines }}"
+
+    - name: Fail the run if any check failed
+      ansible.builtin.fail:
+        msg: "Some checks failed or could not be run. Full report: {{ run_dir }}/report.json"
+      when: result.rc != 0

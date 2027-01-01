@@ -1,0 +1,5 @@
+# Cisco ASAv over SSH (aaa authorization exec LOCAL auto-enable lands at #)
+ansible_connection: ansible.netcommon.network_cli
+ansible_network_os: cisco.asa.asa
+ansible_user: admin
+ansible_password: "{{ vault_asa_password }}"

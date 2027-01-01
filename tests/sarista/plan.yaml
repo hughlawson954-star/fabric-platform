@@ -1,0 +1,989 @@
+# Generated from the SARISTA design. Regenerate when a DC is added.
+name: sarista
+title: 'SARISTA: DC-US and DC-EU'
+corp: sarista
+sites:
+- US
+- EU
+description: Pings run from the leaves, sourced from each tenant's gateway address, so the firewall rules apply as for a PC on that subnet.
+steps:
+- id: underlay
+  title: Underlay inside each DC
+  checks:
+  - id: us-spine-01-bfd
+    name: BFD peers up
+    device: US-SPINE-01
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.1
+      - 10.11.0.3
+      - 10.11.0.5
+      - 10.11.0.7
+      ignore: []
+    describe: 4 Up
+  - id: us-spine-01-bgp
+    name: Underlay BGP sessions
+    device: US-SPINE-01
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.1
+      - 10.11.0.3
+      - 10.11.0.5
+      - 10.11.0.7
+      ignore: []
+    describe: 4 Established
+  - id: us-spine-02-bfd
+    name: BFD peers up
+    device: US-SPINE-02
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.9
+      - 10.11.0.11
+      - 10.11.0.13
+      - 10.11.0.15
+      ignore: []
+    describe: 4 Up
+  - id: us-spine-02-bgp
+    name: Underlay BGP sessions
+    device: US-SPINE-02
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.9
+      - 10.11.0.11
+      - 10.11.0.13
+      - 10.11.0.15
+      ignore: []
+    describe: 4 Established
+  - id: us-leaf-01-bfd
+    name: BFD peers up
+    device: US-LEAF-01
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.0
+      - 10.11.0.8
+      ignore: []
+    describe: 2 Up
+  - id: us-leaf-01-bgp
+    name: Underlay BGP sessions
+    device: US-LEAF-01
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.0
+      - 10.11.0.8
+      ignore: []
+    describe: 2 Established
+  - id: us-leaf-02-bfd
+    name: BFD peers up
+    device: US-LEAF-02
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.2
+      - 10.11.0.10
+      ignore: []
+    describe: 2 Up
+  - id: us-leaf-02-bgp
+    name: Underlay BGP sessions
+    device: US-LEAF-02
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.2
+      - 10.11.0.10
+      ignore: []
+    describe: 2 Established
+  - id: us-gw-01-bfd
+    name: BFD peers up
+    device: US-GW-01
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.4
+      - 10.11.0.12
+      - 10.10.0.1
+      - 10.10.0.13
+      - 10.11.0.17
+      ignore: []
+    describe: 5 Up
+  - id: us-gw-01-bgp
+    name: Underlay BGP sessions
+    device: US-GW-01
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.4
+      - 10.11.0.12
+      - 10.10.0.1
+      - 10.10.0.13
+      - 10.11.0.17
+      ignore: []
+    describe: 5 Established
+  - id: us-gw-02-bfd
+    name: BFD peers up
+    device: US-GW-02
+    type: bfd
+    expect:
+      up:
+      - 10.11.0.6
+      - 10.11.0.14
+      - 10.10.0.3
+      - 10.10.0.15
+      - 10.11.0.16
+      ignore: []
+    describe: 5 Up
+  - id: us-gw-02-bgp
+    name: Underlay BGP sessions
+    device: US-GW-02
+    type: bgp
+    expect:
+      established:
+      - 10.11.0.6
+      - 10.11.0.14
+      - 10.10.0.3
+      - 10.10.0.15
+      - 10.11.0.16
+      ignore: []
+    describe: 5 Established
+  - id: eu-spine-01-bfd
+    name: BFD peers up
+    device: EU-SPINE-01
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.1
+      - 10.12.0.3
+      - 10.12.0.5
+      - 10.12.0.7
+      ignore: []
+    describe: 4 Up
+  - id: eu-spine-01-bgp
+    name: Underlay BGP sessions
+    device: EU-SPINE-01
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.1
+      - 10.12.0.3
+      - 10.12.0.5
+      - 10.12.0.7
+      ignore: []
+    describe: 4 Established
+  - id: eu-spine-02-bfd
+    name: BFD peers up
+    device: EU-SPINE-02
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.9
+      - 10.12.0.11
+      - 10.12.0.13
+      - 10.12.0.15
+      ignore: []
+    describe: 4 Up
+  - id: eu-spine-02-bgp
+    name: Underlay BGP sessions
+    device: EU-SPINE-02
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.9
+      - 10.12.0.11
+      - 10.12.0.13
+      - 10.12.0.15
+      ignore: []
+    describe: 4 Established
+  - id: eu-leaf-01-bfd
+    name: BFD peers up
+    device: EU-LEAF-01
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.0
+      - 10.12.0.8
+      ignore: []
+    describe: 2 Up
+  - id: eu-leaf-01-bgp
+    name: Underlay BGP sessions
+    device: EU-LEAF-01
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.0
+      - 10.12.0.8
+      ignore: []
+    describe: 2 Established
+  - id: eu-leaf-02-bfd
+    name: BFD peers up
+    device: EU-LEAF-02
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.2
+      - 10.12.0.10
+      ignore: []
+    describe: 2 Up
+  - id: eu-leaf-02-bgp
+    name: Underlay BGP sessions
+    device: EU-LEAF-02
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.2
+      - 10.12.0.10
+      ignore: []
+    describe: 2 Established
+  - id: eu-gw-01-bfd
+    name: BFD peers up
+    device: EU-GW-01
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.4
+      - 10.12.0.12
+      - 10.10.0.5
+      - 10.10.0.17
+      - 10.12.0.17
+      ignore: []
+    describe: 5 Up
+  - id: eu-gw-01-bgp
+    name: Underlay BGP sessions
+    device: EU-GW-01
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.4
+      - 10.12.0.12
+      - 10.10.0.5
+      - 10.10.0.17
+      - 10.12.0.17
+      ignore: []
+    describe: 5 Established
+  - id: eu-gw-02-bfd
+    name: BFD peers up
+    device: EU-GW-02
+    type: bfd
+    expect:
+      up:
+      - 10.12.0.6
+      - 10.12.0.14
+      - 10.10.0.7
+      - 10.10.0.19
+      - 10.12.0.16
+      ignore: []
+    describe: 5 Up
+  - id: eu-gw-02-bgp
+    name: Underlay BGP sessions
+    device: EU-GW-02
+    type: bgp
+    expect:
+      established:
+      - 10.12.0.6
+      - 10.12.0.14
+      - 10.10.0.7
+      - 10.10.0.19
+      - 10.12.0.16
+      ignore: []
+    describe: 5 Established
+- id: dci
+  title: DCI routers and reachability between DCs
+  checks:
+  - id: dci-r1-bfd
+    name: BFD to the gateways
+    device: DCI-R1
+    type: bfd
+    expect:
+      up:
+      - 10.10.0.0
+      - 10.10.0.2
+      - 10.10.0.4
+      - 10.10.0.6
+      ignore:
+      - 10.10.0.8
+      - 10.10.0.10
+    describe: 4 Up
+  - id: dci-r1-bgp
+    name: BGP to the gateways
+    device: DCI-R1
+    type: bgp
+    expect:
+      established:
+      - 10.10.0.0
+      - 10.10.0.2
+      - 10.10.0.4
+      - 10.10.0.6
+      ignore:
+      - 10.10.0.8
+      - 10.10.0.10
+    describe: 4 Established
+    why: Sessions to DCs not built yet are ignored
+  - id: dci-r2-bfd
+    name: BFD to the gateways
+    device: DCI-R2
+    type: bfd
+    expect:
+      up:
+      - 10.10.0.12
+      - 10.10.0.14
+      - 10.10.0.16
+      - 10.10.0.18
+      ignore:
+      - 10.10.0.20
+      - 10.10.0.22
+    describe: 4 Up
+  - id: dci-r2-bgp
+    name: BGP to the gateways
+    device: DCI-R2
+    type: bgp
+    expect:
+      established:
+      - 10.10.0.12
+      - 10.10.0.14
+      - 10.10.0.16
+      - 10.10.0.18
+      ignore:
+      - 10.10.0.20
+      - 10.10.0.22
+    describe: 4 Established
+    why: Sessions to DCs not built yet are ignored
+  - id: us-gw-01-ping-lo-eu
+    name: Reach EU-GW-01's loopback
+    device: US-GW-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      target: 10.255.2.21
+      source: 10.255.1.21
+      repeat: 3
+  - id: us-gw-01-ping-vtep-eu
+    name: Reach the EU gateways' shared VTEP
+    device: US-GW-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      target: 10.254.2.20
+      source: 10.255.1.21
+      repeat: 3
+    why: 'Sourced from Loopback0: a reply to the shared VTEP could land on the other gateway'
+  - id: eu-gw-01-ping-lo-us
+    name: Reach US-GW-01's loopback
+    device: EU-GW-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      target: 10.255.1.21
+      source: 10.255.2.21
+      repeat: 3
+  - id: eu-gw-01-ping-vtep-us
+    name: Reach the US gateways' shared VTEP
+    device: EU-GW-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      target: 10.254.1.20
+      source: 10.255.2.21
+      repeat: 3
+    why: 'Sourced from Loopback0: a reply to the shared VTEP could land on the other gateway'
+- id: overlay
+  title: EVPN overlay
+  checks:
+  - id: us-spine-01-evpn
+    name: EVPN sessions (route server)
+    device: US-SPINE-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.11
+      - 10.255.1.12
+      - 10.255.1.21
+      - 10.255.1.22
+    describe: 4 Established
+  - id: us-spine-02-evpn
+    name: EVPN sessions (route server)
+    device: US-SPINE-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.11
+      - 10.255.1.12
+      - 10.255.1.21
+      - 10.255.1.22
+    describe: 4 Established
+  - id: us-leaf-01-evpn
+    name: EVPN sessions to the spines
+    device: US-LEAF-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.1
+      - 10.255.1.2
+    describe: 2 Established
+  - id: us-leaf-02-evpn
+    name: EVPN sessions to the spines
+    device: US-LEAF-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.1
+      - 10.255.1.2
+    describe: 2 Established
+  - id: us-gw-01-evpn
+    name: 'EVPN: spines and remote gateways'
+    device: US-GW-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.1
+      - 10.255.1.2
+      - 10.255.2.21
+      - 10.255.2.22
+      ignore:
+      - 10.255.3.21
+      - 10.255.3.22
+    describe: 4 Established
+    why: Gateways of DCs not built yet stay Active and are ignored
+  - id: us-gw-02-evpn
+    name: 'EVPN: spines and remote gateways'
+    device: US-GW-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.1.1
+      - 10.255.1.2
+      - 10.255.2.21
+      - 10.255.2.22
+      ignore:
+      - 10.255.3.21
+      - 10.255.3.22
+    describe: 4 Established
+    why: Gateways of DCs not built yet stay Active and are ignored
+  - id: us-gw-01-prefix-eu
+    name: Receives EU TENANT-A prefix from both EU gateways
+    device: US-GW-01
+    type: evpn_prefix
+    expect:
+      next_hop: 10.254.2.20
+      min_routes: 2
+    describe: 2 routes via 10.254.2.20
+    params:
+      prefix: 10.102.1.0/24
+  - id: eu-spine-01-evpn
+    name: EVPN sessions (route server)
+    device: EU-SPINE-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.11
+      - 10.255.2.12
+      - 10.255.2.21
+      - 10.255.2.22
+    describe: 4 Established
+  - id: eu-spine-02-evpn
+    name: EVPN sessions (route server)
+    device: EU-SPINE-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.11
+      - 10.255.2.12
+      - 10.255.2.21
+      - 10.255.2.22
+    describe: 4 Established
+  - id: eu-leaf-01-evpn
+    name: EVPN sessions to the spines
+    device: EU-LEAF-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.1
+      - 10.255.2.2
+    describe: 2 Established
+  - id: eu-leaf-02-evpn
+    name: EVPN sessions to the spines
+    device: EU-LEAF-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.1
+      - 10.255.2.2
+    describe: 2 Established
+  - id: eu-gw-01-evpn
+    name: 'EVPN: spines and remote gateways'
+    device: EU-GW-01
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.1
+      - 10.255.2.2
+      - 10.255.1.21
+      - 10.255.1.22
+      ignore:
+      - 10.255.3.21
+      - 10.255.3.22
+    describe: 4 Established
+    why: Gateways of DCs not built yet stay Active and are ignored
+  - id: eu-gw-02-evpn
+    name: 'EVPN: spines and remote gateways'
+    device: EU-GW-02
+    type: evpn
+    expect:
+      established:
+      - 10.255.2.1
+      - 10.255.2.2
+      - 10.255.1.21
+      - 10.255.1.22
+      ignore:
+      - 10.255.3.21
+      - 10.255.3.22
+    describe: 4 Established
+    why: Gateways of DCs not built yet stay Active and are ignored
+  - id: eu-gw-01-prefix-us
+    name: Receives US TENANT-A prefix from both US gateways
+    device: EU-GW-01
+    type: evpn_prefix
+    expect:
+      next_hop: 10.254.1.20
+      min_routes: 2
+    describe: 2 routes via 10.254.1.20
+    params:
+      prefix: 10.101.1.0/24
+- id: firewall
+  title: Firewalls
+  checks:
+  - id: us-fw-01-bgp
+    name: BGP to LEAF-02, one per tenant
+    device: US-FW-01
+    type: asa_bgp
+    expect:
+      established:
+      - 172.30.1.1
+      - 172.30.1.5
+      - 172.30.1.9
+    describe: 3 up
+  - id: us-fw-01-track
+    name: Internet health check
+    device: US-FW-01
+    type: asa_track
+    expect:
+      state: Up
+    describe: Reachability is Up
+    params:
+      track: 10
+  - id: eu-fw-01-bgp
+    name: BGP to LEAF-02, one per tenant
+    device: EU-FW-01
+    type: asa_bgp
+    expect:
+      established:
+      - 172.30.2.1
+      - 172.30.2.5
+      - 172.30.2.9
+    describe: 3 up
+  - id: eu-fw-01-track
+    name: Internet health check
+    device: EU-FW-01
+    type: asa_track
+    expect:
+      state: Up
+    describe: Reachability is Up
+    params:
+      track: 10
+- id: routes
+  title: Tenant routes on the leaves
+  checks:
+  - id: us-leaf-01-default-a
+    name: TENANT-A default route to the local firewall
+    device: US-LEAF-01
+    type: route
+    expect:
+      via: 10.254.1.12
+    describe: via 10.254.1.12 (LEAF-02)
+    params:
+      vrf: TENANT-A
+      prefix: 0.0.0.0/0
+  - id: us-leaf-02-default-b
+    name: TENANT-B default route from the firewall
+    device: US-LEAF-02
+    type: route
+    expect:
+      via: 172.30.1.6
+    describe: via 172.30.1.6 (the firewall)
+    params:
+      vrf: TENANT-B
+      prefix: 0.0.0.0/0
+  - id: us-leaf-01-a-eu
+    name: TENANT-A route to EU
+    device: US-LEAF-01
+    type: route
+    expect:
+      via: 10.254.1.20
+    describe: via 10.254.1.20 (own gateways)
+    params:
+      vrf: TENANT-A
+      prefix: 10.102.1.0/24
+  - id: us-leaf-01-c-eu
+    name: TENANT-C route to EU
+    device: US-LEAF-01
+    type: route
+    expect:
+      via: 10.254.1.20
+    describe: via 10.254.1.20 (own gateways)
+    params:
+      vrf: TENANT-C
+      prefix: 10.102.3.0/24
+  - id: eu-leaf-01-default-a
+    name: TENANT-A default route to the local firewall
+    device: EU-LEAF-01
+    type: route
+    expect:
+      via: 10.254.2.12
+    describe: via 10.254.2.12 (LEAF-02)
+    params:
+      vrf: TENANT-A
+      prefix: 0.0.0.0/0
+  - id: eu-leaf-02-default-b
+    name: TENANT-B default route from the firewall
+    device: EU-LEAF-02
+    type: route
+    expect:
+      via: 172.30.2.6
+    describe: via 172.30.2.6 (the firewall)
+    params:
+      vrf: TENANT-B
+      prefix: 0.0.0.0/0
+  - id: eu-leaf-01-a-us
+    name: TENANT-A route to US
+    device: EU-LEAF-01
+    type: route
+    expect:
+      via: 10.254.2.20
+    describe: via 10.254.2.20 (own gateways)
+    params:
+      vrf: TENANT-A
+      prefix: 10.101.1.0/24
+  - id: eu-leaf-01-c-us
+    name: TENANT-C route to US
+    device: EU-LEAF-01
+    type: route
+    expect:
+      via: 10.254.2.20
+    describe: via 10.254.2.20 (own gateways)
+    params:
+      vrf: TENANT-C
+      prefix: 10.101.3.0/24
+- id: traffic
+  title: Traffic between tenants and DCs
+  checks:
+  - id: us-leaf-01-tenant-a-10-102-1-11
+    name: A to A in EU
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 10.102.1.11
+      source: 10.101.1.1
+      repeat: 5
+  - id: us-leaf-01-tenant-c-10-102-3-11
+    name: C to C in EU
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-C
+      target: 10.102.3.11
+      source: 10.101.3.1
+      repeat: 5
+  - id: us-leaf-02-tenant-b-10-102-2-11
+    name: B to B in EU
+    device: US-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 10.102.2.11
+      source: 10.101.2.1
+      repeat: 5
+  - id: us-leaf-01-tenant-a-10-102-2-11
+    name: A to B in EU
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-A
+      target: 10.102.2.11
+      source: 10.101.1.1
+      repeat: 5
+    why: A to B only inside a DC
+  - id: us-leaf-02-tenant-b-10-102-1-11
+    name: B to A in EU
+    device: US-LEAF-02
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-B
+      target: 10.102.1.11
+      source: 10.101.2.1
+      repeat: 5
+    why: A to B only inside a DC
+  - id: us-leaf-01-tenant-a-10-101-2-11
+    name: A to B in US
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 10.101.2.11
+      source: 10.101.1.1
+      repeat: 5
+    why: Through the local firewall
+  - id: us-leaf-02-tenant-b-10-101-1-11
+    name: B to A in US
+    device: US-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 10.101.1.11
+      source: 10.101.2.1
+      repeat: 5
+    why: Through the local firewall
+  - id: us-leaf-01-tenant-c-10-101-1-11
+    name: C to A in US
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-C
+      target: 10.101.1.11
+      source: 10.101.3.1
+      repeat: 5
+    why: TENANT-C is isolated
+  - id: us-leaf-01-tenant-c-10-101-2-11
+    name: C to B in US
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-C
+      target: 10.101.2.11
+      source: 10.101.3.1
+      repeat: 5
+    why: TENANT-C is isolated
+  - id: us-leaf-01-tenant-a-8-8-8-8
+    name: TENANT-A to the internet
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 8.8.8.8
+      source: 10.101.1.1
+      repeat: 5
+  - id: us-leaf-02-tenant-b-8-8-8-8
+    name: TENANT-B to the internet
+    device: US-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 8.8.8.8
+      source: 10.101.2.1
+      repeat: 5
+  - id: us-leaf-01-tenant-c-8-8-8-8
+    name: TENANT-C to the internet
+    device: US-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-C
+      target: 8.8.8.8
+      source: 10.101.3.1
+      repeat: 5
+  - id: eu-leaf-01-tenant-a-10-101-1-11
+    name: A to A in US
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 10.101.1.11
+      source: 10.102.1.1
+      repeat: 5
+  - id: eu-leaf-01-tenant-c-10-101-3-11
+    name: C to C in US
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-C
+      target: 10.101.3.11
+      source: 10.102.3.1
+      repeat: 5
+  - id: eu-leaf-02-tenant-b-10-101-2-11
+    name: B to B in US
+    device: EU-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 10.101.2.11
+      source: 10.102.2.1
+      repeat: 5
+  - id: eu-leaf-01-tenant-a-10-101-2-11
+    name: A to B in US
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-A
+      target: 10.101.2.11
+      source: 10.102.1.1
+      repeat: 5
+    why: A to B only inside a DC
+  - id: eu-leaf-02-tenant-b-10-101-1-11
+    name: B to A in US
+    device: EU-LEAF-02
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-B
+      target: 10.101.1.11
+      source: 10.102.2.1
+      repeat: 5
+    why: A to B only inside a DC
+  - id: eu-leaf-01-tenant-a-10-102-2-11
+    name: A to B in EU
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 10.102.2.11
+      source: 10.102.1.1
+      repeat: 5
+    why: Through the local firewall
+  - id: eu-leaf-02-tenant-b-10-102-1-11
+    name: B to A in EU
+    device: EU-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 10.102.1.11
+      source: 10.102.2.1
+      repeat: 5
+    why: Through the local firewall
+  - id: eu-leaf-01-tenant-c-10-102-1-11
+    name: C to A in EU
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-C
+      target: 10.102.1.11
+      source: 10.102.3.1
+      repeat: 5
+    why: TENANT-C is isolated
+  - id: eu-leaf-01-tenant-c-10-102-2-11
+    name: C to B in EU
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: none
+    describe: no reply (blocked by design)
+    params:
+      vrf: TENANT-C
+      target: 10.102.2.11
+      source: 10.102.3.1
+      repeat: 5
+    why: TENANT-C is isolated
+  - id: eu-leaf-01-tenant-a-8-8-8-8
+    name: TENANT-A to the internet
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 8.8.8.8
+      source: 10.102.1.1
+      repeat: 5
+  - id: eu-leaf-02-tenant-b-8-8-8-8
+    name: TENANT-B to the internet
+    device: EU-LEAF-02
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 8.8.8.8
+      source: 10.102.2.1
+      repeat: 5
+  - id: eu-leaf-01-tenant-c-8-8-8-8
+    name: TENANT-C to the internet
+    device: EU-LEAF-01
+    type: ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-C
+      target: 8.8.8.8
+      source: 10.102.3.1
+      repeat: 5

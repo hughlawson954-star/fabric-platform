@@ -1,0 +1,39 @@
+# SARISTA devices the tests log in to (management addresses)
+all:
+  children:
+    eos:
+      hosts:
+        US-SPINE-01:
+          ansible_host: 10.50.99.211
+        US-SPINE-02:
+          ansible_host: 10.50.99.212
+        US-LEAF-01:
+          ansible_host: 10.50.99.213
+        US-LEAF-02:
+          ansible_host: 10.50.99.214
+        US-GW-01:
+          ansible_host: 10.50.99.215
+        US-GW-02:
+          ansible_host: 10.50.99.216
+        EU-SPINE-01:
+          ansible_host: 10.50.99.221
+        EU-SPINE-02:
+          ansible_host: 10.50.99.222
+        EU-LEAF-01:
+          ansible_host: 10.50.99.223
+        EU-LEAF-02:
+          ansible_host: 10.50.99.224
+        EU-GW-01:
+          ansible_host: 10.50.99.225
+        EU-GW-02:
+          ansible_host: 10.50.99.226
+        DCI-R1:
+          ansible_host: 10.50.99.241
+        DCI-R2:
+          ansible_host: 10.50.99.242
+    asa:
+      hosts:
+        US-FW-01:
+          ansible_host: 10.50.99.217
+        EU-FW-01:
+          ansible_host: 10.50.99.227

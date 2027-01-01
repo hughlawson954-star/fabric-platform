@@ -1,0 +1,5 @@
+# Copy to vault.yaml, put in the real passwords, then encrypt it:
+#   ansible-vault encrypt tests/sarista/group_vars/all/vault.yaml
+# Never commit vault.yaml unencrypted.
+vault_eos_password: <password>
+vault_asa_password: <password>

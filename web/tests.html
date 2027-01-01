@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test centre</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1);--ok:light-dark(#0d7680,#4fb8c1);--bad:light-dark(#b3123f,#ff7a9c)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,28px);margin-bottom:10px}
+h3{font-size:18px;margin:18px 0 8px}
+a{color:var(--teal);font-weight:600}
+select{font:inherit;font-size:15px;color:inherit;min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);max-width:100%}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.muted{color:var(--soft);font-size:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0;white-space:nowrap;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;vertical-align:top;font-variant-numeric:tabular-nums}
+td.mono,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.err{background:var(--claret);color:#fff;padding:10px 12px;border-radius:6px}
+.warn{border:1px solid var(--amber);color:var(--amber);padding:8px 10px;border-radius:6px;font-size:14px}
+.btn{min-height:40px;padding:6px 14px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
+.steps li:last-child{border-bottom:0}
+.steps label{display:flex;gap:10px;align-items:baseline;cursor:pointer;flex:1}
+.steps input{width:18px;height:18px;accent-color:var(--teal);transform:translateY(3px)}
+.steps details{font-size:13px}
+.steps details summary{cursor:pointer;color:var(--teal);font-weight:600}
+.pill{display:inline-block;min-width:44px;text-align:center;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.02em}
+.pill.pass{background:var(--ok);color:var(--card)}
+.pill.fail{background:var(--bad);color:var(--card)}
+.pill.error{background:var(--amber);color:var(--card)}
+.pill.running{border:1px solid var(--teal);color:var(--teal)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:6px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.tile b{display:block;font-size:34px;font-weight:800;line-height:1.1}
+.tile.pass b{color:var(--ok)}.tile.fail b{color:var(--bad)}.tile.error b{color:var(--amber)}
+pre.log{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12.5px;max-height:340px;overflow:auto;margin:8px 0 0;white-space:pre-wrap}
+tr.detail td{background:var(--bg);font-size:13px}
+tr.detail pre{margin:6px 0 0;white-space:pre-wrap;font-size:12.5px}
+tr.clickable{cursor:pointer}
+tr.clickable:hover td{background:color-mix(in srgb,var(--card) 60%,var(--line))}
+.stepsum{font-size:14px;font-weight:600;margin-left:8px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>Test centre</h1>
+  <p class="muted" style="margin:.3em 0 0">Runs a test plan against the live lab through Ansible (eAPI for Arista, SSH for the firewalls) and checks every answer against the design. Read-only: nothing on the devices changes. <span id="nav"></span></p>
+  <div class="err" id="error" hidden></div>
+ </div>
+</header>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Plan</h2>
+  <div class="panel">
+   <div class="row"><label for="plan" class="muted">Test plan</label><select id="plan"></select><span class="muted" id="planinfo"></span></div>
+   <p class="muted" id="plandesc" style="margin:.5em 0 0"></p>
+   <div class="warn" id="novault" hidden style="margin-top:10px">This plan has no credentials yet: create <span class="mono" id="vaultpath"></span> from the example next to it and encrypt it with <span class="mono">ansible-vault encrypt</span>. Runs will fail to log in until then.</div>
+   <h3>Steps</h3>
+   <ul class="steps" id="steps"></ul>
+   <div class="row" style="margin-top:12px">
+    <button type="button" class="btn fill" id="runsel">Run selected steps</button>
+    <button type="button" class="btn" id="all">Select all</button>
+    <button type="button" class="btn" id="none">Clear</button>
+    <span class="muted" id="runinfo" aria-live="polite"></span>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0" id="progress" hidden>
+ <div class="wrap">
+  <h2>Running <span class="pill running" id="elapsed">0 s</span></h2>
+  <div class="panel">
+   <p class="muted" style="margin:0" id="progtext">Logging in to the devices…</p>
+   <pre class="log" id="log"></pre>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0" id="result" hidden>
+ <div class="wrap">
+  <h2 id="restitle">Result</h2>
+  <p class="muted" id="resmeta" style="margin:-4px 0 12px"></p>
+  <div class="tiles">
+   <div class="tile pass"><b id="tpass">0</b>passed</div>
+   <div class="tile fail"><b id="tfail">0</b>failed</div>
+   <div class="tile error"><b id="terror">0</b>could not be checked</div>
+  </div>
+  <div class="row" style="margin:10px 0 4px">
+   <label class="muted" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="onlybad" style="width:18px;height:18px;accent-color:var(--teal)"> Show only problems</label>
+   <button type="button" class="btn" id="showlog">Show the Ansible log</button>
+  </div>
+  <pre class="log" id="runlog" hidden></pre>
+  <div id="report"></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>History</h2>
+  <div class="scroll panel"><table id="hist"></table></div>
+ </div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PLATFORM=location.port==='8001'?`${location.protocol}//${location.hostname}:8000`:'';
+$('nav').innerHTML=[['/','Fabric designer'],['/ops.html','Operations'],['/registry.html','Registry'],['/dci.html','DCI'],['/edge.html','Edge']]
+  .map(([h,t])=>`<a href="${PLATFORM}${h}">${t}</a>`).join(' · ');
+let plans=[],current=null,shown=null,timer=null,t0=0;
+
+async function api(path,opt){
+  const r=await fetch('/api/tests'+path,opt);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.detail||`${r.status} ${r.statusText}`);
+  return j;
+}
+function fail(e){$('error').textContent=e.message||String(e);$('error').hidden=false}
+function clearErr(){$('error').hidden=true}
+function when(iso){if(!iso)return'';const d=new Date(iso);return d.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}
+function dur(a,b){if(!a||!b)return'';const s=Math.round((new Date(b)-new Date(a))/1000);return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`}
+
+async function loadPlans(){
+  plans=await api('/plans');
+  $('plan').innerHTML=plans.map(p=>`<option value="${esc(p.name)}">${esc(p.title)}</option>`).join('');
+  const want=new URLSearchParams(location.search).get('plan');
+  if(want&&plans.some(p=>p.name===want))$('plan').value=want;
+  await pickPlan();
+}
+async function pickPlan(){
+  const p=plans.find(x=>x.name===$('plan').value);current=p;
+  if(!p){$('steps').innerHTML='<li class="muted">No test plans in tests/.</li>';return}
+  if(p.error){fail(`Plan ${p.name} could not be read: ${p.error}`);return}
+  $('planinfo').textContent=`${p.devices} devices · sites ${p.sites.join(', ')||'-'}`;
+  $('plandesc').textContent=p.description||'';
+  $('novault').hidden=p.has_vault;$('vaultpath').textContent=`tests/${p.name}/group_vars/all/vault.yaml`;
+  const full=await api('/plans/'+encodeURIComponent(p.name));
+  $('steps').innerHTML=full.steps.map(s=>`<li><label><input type="checkbox" value="${esc(s.id)}" checked><span><b>${esc(s.title)}</b> <span class="muted">${s.checks.length} checks</span></span></label>
+    <details><summary>Checks</summary><div class="scroll"><table><tr><th>Device</th><th>Check</th><th>Expect</th><th>Command</th></tr>${s.checks.map(c=>`<tr><td>${esc(c.device)}</td><td>${esc(c.name)}</td><td>${esc(c.describe)}</td><td class="mono">${esc(c.cmd)}</td></tr>`).join('')}</table></div></details></li>`).join('');
+  await loadHistory();
+}
+function selected(){return[...$('steps').querySelectorAll('input:checked')].map(i=>i.value)}
+
+async function start(){
+  clearErr();const steps=selected();
+  if(!steps.length){$('runinfo').textContent='Pick at least one step.';return}
+  $('runsel').disabled=true;$('runinfo').textContent='';
+  try{
+    const all=steps.length===$('steps').querySelectorAll('input').length;
+    const j=await api(`/plans/${encodeURIComponent(current.name)}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({steps:all?null:steps})});
+    follow(j.run);
+  }catch(e){fail(e);$('runsel').disabled=false}
+}
+function follow(rid){
+  $('progress').hidden=false;$('result').hidden=true;$('log').textContent='';
+  let since=0;t0=Date.now();clearInterval(timer);
+  timer=setInterval(async()=>{
+    $('elapsed').textContent=`${Math.round((Date.now()-t0)/1000)} s`;
+    try{
+      const l=await api(`/runs/${rid}/log?since=${since}`);
+      if(l.text){const el=$('log');const atEnd=el.scrollTop+el.clientHeight>=el.scrollHeight-20;el.textContent+=l.text;if(atEnd)el.scrollTop=el.scrollHeight;
+        const m=[...el.textContent.matchAll(/^TASK \[(.+?)\]/gm)].pop();if(m)$('progtext').textContent=m[1]}
+      since=l.next;
+      if(!l.running){clearInterval(timer);timer=null;$('progress').hidden=true;$('runsel').disabled=false;await showRun(rid);await loadHistory()}
+    }catch(e){clearInterval(timer);timer=null;fail(e);$('runsel').disabled=false}
+  },1500);
+}
+async function showRun(rid){
+  const r=await api('/runs/'+rid);shown=r;$('result').hidden=false;
+  $('restitle').textContent=r.report?`Result: ${r.report.title||r.plan}`:`Run ${r.id} did not finish`;
+  $('resmeta').textContent=`Started ${when(r.started)}${r.finished?` · took ${dur(r.started,r.finished)}`:''} · run ${r.id}`;
+  const s=r.summary||{pass:0,fail:0,error:0};
+  $('tpass').textContent=s.pass;$('tfail').textContent=s.fail;$('terror').textContent=s.error;
+  const l=await api(`/runs/${rid}/log`);$('runlog').textContent=l.text;$('runlog').hidden=!!r.report;
+  $('showlog').textContent=$('runlog').hidden?'Show the Ansible log':'Hide the Ansible log';
+  renderReport();
+  $('result').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderReport(){
+  const r=shown;if(!r||!r.report){$('report').innerHTML=r?'<p class="err">No report: Ansible stopped before the checks could be scored. The log below says why.</p>':'';return}
+  const only=$('onlybad').checked;
+  $('report').innerHTML=r.report.steps.map((s,si)=>{
+    const n={pass:0,fail:0,error:0};s.checks.forEach(c=>n[c.status]++);
+    const rows=s.checks.map((c,ci)=>({c,ci})).filter(({c})=>!only||c.status!=='pass');
+    const head=`<h3>${esc(s.title)}<span class="stepsum">${n.fail||n.error?`<span style="color:var(--bad)">${n.fail} failed</span>${n.error?`, <span style="color:var(--amber)">${n.error} not checked</span>`:''} of ${s.checks.length}`:`<span style="color:var(--ok)">all ${s.checks.length} passed</span>`}</span></h3>`;
+    if(!rows.length)return only?'':head;
+    return head+`<div class="scroll panel"><table><tr><th>Result</th><th>Device</th><th>Check</th><th>Expected</th><th>Found</th><th>Detail</th></tr>${rows.map(({c,ci})=>
+      `<tr class="clickable" data-k="${si}.${ci}"><td><span class="pill ${c.status}">${c.status==='error'?'ERROR':c.status.toUpperCase()}</span></td><td>${esc(c.device)}</td><td>${esc(c.name)}</td><td>${esc(c.expect)}</td><td>${esc(c.actual)}</td><td>${esc(c.detail)}</td></tr>`).join('')}</table></div>`;
+  }).join('')||'<p class="muted">Nothing to show: every check passed.</p>';
+}
+$('report').addEventListener('click',e=>{
+  const tr=e.target.closest('tr.clickable');if(!tr)return;
+  const nx=tr.nextElementSibling;if(nx&&nx.classList.contains('detail')){nx.remove();return}
+  const [si,ci]=tr.dataset.k.split('.').map(Number);const c=shown.report.steps[si].checks[ci];
+  const d=document.createElement('tr');d.className='detail';
+  d.innerHTML=`<td colspan="6"><div><b>Command:</b> <span class="mono">${esc(c.command)}</span></div>${c.why?`<div><b>Why:</b> ${esc(c.why)}</div>`:''}${c.raw?`<pre class="mono">${esc(c.raw)}</pre>`:''}</td>`;
+  tr.after(d);
+});
+$('onlybad').addEventListener('change',renderReport);
+$('showlog').addEventListener('click',()=>{$('runlog').hidden=!$('runlog').hidden;$('showlog').textContent=$('runlog').hidden?'Show the Ansible log':'Hide the Ansible log'});
+
+async function loadHistory(){
+  if(!current)return;
+  const rs=await api('/runs?plan='+encodeURIComponent(current.name));
+  $('hist').innerHTML=rs.length?`<tr><th>Started</th><th>Steps</th><th>Result</th><th>Took</th><th></th></tr>`+rs.map(r=>{
+    const s=r.summary;
+    const res=r.status==='running'?'<span class="pill running">RUNNING</span>':s?(s.fail?`<span class="pill fail">FAIL</span> ${s.pass} passed, ${s.fail} failed${s.error?`, ${s.error} not checked`:''}`:s.error?`<span class="pill error">INCOMPLETE</span> ${s.pass} passed, ${s.error} not checked`:`<span class="pill pass">PASS</span> all ${s.pass} passed`):'<span class="pill error">ERROR</span> did not finish';
+    return`<tr><td>${esc(when(r.started))}</td><td>${r.steps&&r.steps.length?esc(r.steps.join(', ')):'all'}</td><td>${res}</td><td>${esc(dur(r.started,r.finished))}</td><td><button type="button" class="btn" data-run="${esc(r.id)}">${r.status==='running'?'Follow':'Open'}</button></td></tr>`}).join('')
+    :'<tr><td class="muted">No runs yet.</td></tr>';
+  const live=rs.find(r=>r.status==='running');
+  if(live&&!timer){$('runsel').disabled=true;follow(live.id)}
+}
+$('hist').addEventListener('click',e=>{const b=e.target.closest('[data-run]');if(!b)return;const r=b.dataset.run;
+  if(b.textContent==='Follow')follow(r);else showRun(r).catch(fail)});
+$('plan').addEventListener('change',()=>pickPlan().catch(fail));
+$('runsel').addEventListener('click',start);
+$('all').addEventListener('click',()=>$('steps').querySelectorAll('input').forEach(i=>i.checked=true));
+$('none').addEventListener('click',()=>$('steps').querySelectorAll('input').forEach(i=>i.checked=false));
+loadPlans().catch(fail);
+</script>
+</body>
+</html>
