@@ -27,6 +27,18 @@ all:
           ansible_host: 10.50.99.225
         EU-GW-02:
           ansible_host: 10.50.99.226
+        AP-SPINE-01:
+          ansible_host: 10.50.99.231
+        AP-SPINE-02:
+          ansible_host: 10.50.99.232
+        AP-LEAF-01:
+          ansible_host: 10.50.99.233
+        AP-LEAF-02:
+          ansible_host: 10.50.99.234
+        AP-GW-01:
+          ansible_host: 10.50.99.235
+        AP-GW-02:
+          ansible_host: 10.50.99.236
         DCI-R1:
           ansible_host: 10.50.99.241
         DCI-R2:
@@ -37,3 +49,5 @@ all:
           ansible_host: 10.50.99.217
         EU-FW-01:
           ansible_host: 10.50.99.227
+        AP-FW-01:
+          ansible_host: 10.50.99.237
