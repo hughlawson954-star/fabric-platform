@@ -25,7 +25,7 @@
  "dciLo": "10.255.0.100",
  "dciMgmt": 240,
  "macs": {
-  "AP-SPINE-01": "",
+  "AP-SPINE-01": "0c:75:da:41:00:00",
   "AP-LEAF-01": "0c:87:e3:0e:00:00"
  },
  "tenants": [
