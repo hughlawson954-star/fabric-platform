@@ -1,0 +1,23 @@
+{
+ "name": "SARISTA DCI",
+ "platform": "eos",
+ "kind": "multisite",
+ "corp": "SARISTA",
+ "sites": [
+  "sarista_us",
+  "sarista_eu",
+  "sarista_ap"
+ ],
+ "site_codes": [
+  "US",
+  "EU",
+  "AP"
+ ],
+ "routers": [
+  "DCI-R1",
+  "DCI-R2"
+ ],
+ "mgmt": "10.50.99.241, 10.50.99.242",
+ "asn": 65000,
+ "pool": "10.10.0.0/24"
+}
