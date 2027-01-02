@@ -7,6 +7,7 @@ all:
           hosts:
             AP-SPINE-01:
               ansible_host: 10.50.99.231
+              mac: "0c:87:e3:0e:00:00"
             AP-SPINE-02:
               ansible_host: 10.50.99.232
         fabric_sarista_ap_leaves:
