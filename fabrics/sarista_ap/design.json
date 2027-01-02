@@ -1,0 +1,41 @@
+{
+ "corp": "SARISTA",
+ "sites": "US:1, EU:2, AP:3",
+ "dcis": "DCI-R1, DCI-R2",
+ "dciAsn": 65000,
+ "dciPool": "10.10.0.0/24",
+ "mgmt": "10.50.99.0/24",
+ "site": "AP",
+ "name": "SARISTA-AP",
+ "mtu": 9214,
+ "bfd": "1000x3",
+ "tenants": [
+  {
+   "name": "TENANT-A",
+   "vni": 50001,
+   "vlan": 11,
+   "tag": 101,
+   "leaf": 1,
+   "port": "Ethernet3",
+   "host": "PC-A"
+  },
+  {
+   "name": "TENANT-B",
+   "vni": 50002,
+   "vlan": 12,
+   "tag": 102,
+   "leaf": 2,
+   "port": "Ethernet3",
+   "host": "PC-B"
+  },
+  {
+   "name": "TENANT-C",
+   "vni": 50003,
+   "vlan": 13,
+   "tag": 103,
+   "leaf": 1,
+   "port": "Ethernet4",
+   "host": "PC-C"
+  }
+ ]
+}
