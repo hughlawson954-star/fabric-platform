@@ -1,0 +1,7 @@
+# Login for the nxos devices, copied from fabrics/dca/group_vars/fabric_dca/connection.yaml
+ansible_connection: ansible.netcommon.network_cli
+ansible_network_os: cisco.nxos.nxos
+ansible_network_cli_ssh_type: paramiko
+ansible_user: admin
+ansible_password: '{{ vault_nxos_password }}'
+ansible_become: false

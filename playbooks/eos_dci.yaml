@@ -1,0 +1,5 @@
+# Usage: ansible-playbook -i dci/<name>/inventory.yaml playbooks/eos_dci.yaml [--check]
+# Configures the DCI routers of an Arista corporation (role: dci) with the same template and steps as
+# eos_fabric: render each router's config, send it over eAPI, save when anything changed.
+- name: DCI routers
+  ansible.builtin.import_playbook: eos_fabric.yaml

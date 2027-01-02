@@ -1,0 +1,14 @@
+! First-boot (ZTP) config for {{ item }}, from the Arista fabric designer: just enough for the platform to
+! reach the switch over eAPI. Everything else comes from eos_fabric (or eos_dci) afterwards.
+! The admin password is a salted SHA-512 hash made from the vault at day-0 time, never the password itself.
+service routing protocols model multi-agent
+hostname {{ item }}
+username {{ h.ansible_user | default('admin') }} privilege 15 role network-admin secret sha512 {{ admin_hash }}
+aaa authorization exec default local
+interface Management1
+   ip address {{ h.ansible_host }}/{{ mgmt_prefix | default(24) }}
+management api http-commands
+   protocol https
+   no shutdown
+ip routing
+end

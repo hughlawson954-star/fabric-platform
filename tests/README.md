@@ -6,9 +6,20 @@ Read-only tests of a built network, run by Ansible and scored against the design
 | --- | --- |
 | Test plans, one folder each | `tests/<plan>/plan.yaml`, `inventory.yaml`, `group_vars/` |
 | Engine: command lists and scoring | `tests/testkit.py` |
+| Plan builder: a corporation's plan from the registry | `tests/generate.py` |
 | Runbook | `playbooks/run_tests.yaml` |
 | API | `api/tests_api.py` (router), `api/tests_main.py` (standalone app, port 8001) |
 | Page | `web/tests.html` |
+
+## Build a plan from the registry
+
+The test page's **Build plan** (or `python3 tests/generate.py <corporation>`) writes `tests/<corporation>/plan.yaml` and
+`inventory.yaml` from the corporation's fabrics, edges and DCIs as the designers saved them, Arista and Cisco alike.
+Build it again after a design change. A new plan copies each platform's login from the platform's own folders
+(`group_vars/<eos|nxos|asa>/`, the encrypted vaults included); logins already in the plan are kept.
+
+NX-OS sites are tested up to the border: their anycast gateways exist on every leaf, so a leaf cannot source a
+ping to a host elsewhere. Internet and DCI pings run from the borders.
 
 ## Run from the command line
 
@@ -51,6 +62,13 @@ steps:
 | `ping` | `ping [vrf V] T source S repeat N` (EOS) | `vrf`, `target`, `source`, `repeat` | `result: reply` or `none` |
 | `asa_bgp` | `show bgp summary` (ASA) | | `established: [neighbors]` |
 | `asa_track` | `show track N` (ASA) | `track` | `state: Up` |
+| `nx_ospf` | `show ip ospf neighbors` (NX-OS) | | `full: [neighbor addresses]` |
+| `nx_bgp` | `show bgp ipv4 unicast summary` (NX-OS) | | `established: [peers]` |
+| `nx_evpn` | `show bgp l2vpn evpn summary` (NX-OS) | | `established: [peers]` |
+| `nx_bgp_vrf` | `show bgp vrf V ipv4 unicast summary` (NX-OS) | `vrf` | `established: [peers]` |
+| `nx_nve` | `show nve peers` (NX-OS) | | `up: [VTEPs]` |
+| `nx_route` | `show ip route P vrf V` (NX-OS) | `vrf`, `prefix` | `via: <next hop>` or empty for "present" |
+| `nx_ping` | `ping T vrf V source S count N` (NX-OS) | `vrf`, `target`, `source`, `repeat` | `result: reply` or `none` |
 
 `ignore` lists peers that may be down without failing the check (for example, gateways of a DC not built yet).
 Peers not listed in either are reported if they are not up, but do not fail the check.

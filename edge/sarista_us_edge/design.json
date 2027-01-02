@@ -1,0 +1,13 @@
+{
+ "name": "SARISTA US edge",
+ "fabric": "sarista_us",
+ "platform": "eos",
+ "border": "US-LEAF-02",
+ "bport": "Ethernet4",
+ "fw": "US-FW-01",
+ "mgmt": "10.50.99.217",
+ "pool": "172.30.1.0/24",
+ "fw_asn": 65118,
+ "omode": "dhcp",
+ "oip": ""
+}

@@ -1,0 +1,4 @@
+# Usage: ansible-playbook -i dci/<name>/inventory.yaml playbooks/eos_dci_validate.yaml
+# Checks the DCI routers: eBGP and BFD to every site's gateways. Read-only.
+- name: DCI routers
+  ansible.builtin.import_playbook: eos_validate.yaml

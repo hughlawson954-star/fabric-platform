@@ -1,0 +1,113 @@
+{#- ASA behind an Arista leaf (the Arista fabric designer's edge): one subinterface per tenant VRF,
+    tenant policy and NAT, an internet health check, and eBGP to the leaf. The leaf learns only the
+    default route (DEFAULT-ONLY out, sent while the tracked DHCP route exists); the firewall learns
+    the tenant subnets (NO-DEFAULT in).
+    full (default true): the whole config, as the preview shows it. The playbook sets full=false and
+    writes the access lists in their own task (whole list at once, so the order is right). -#}
+{% set full = full | default(true) %}
+hostname {{ inventory_hostname }}
+interface {{ mgmt_port }}
+ nameif mgmt
+ security-level 100
+ ip address {{ mgmt_ip }} {{ mgmt_mask }}
+{% if mgmt_port in fw_shut | default([mgmt_port]) %}
+ no shutdown
+{% endif %}
+interface {{ outside_port }}
+ description Internet
+ nameif outside
+ security-level 0
+{% if outside.mode == 'dhcp' %}
+ ip address dhcp setroute
+{% else %}
+ ip address {{ outside.ip }} {{ outside.mask }}
+{% endif %}
+{% if outside_port in fw_shut | default([outside_port]) %}
+ no shutdown
+{% endif %}
+interface {{ inside_port }}
+ description {{ edge_links[0].peer }} {{ edge_links[0].peer_port }}
+ no nameif
+{% if inside_port in fw_shut | default([inside_port]) %}
+ no shutdown
+{% endif %}
+{% for l in edge_links %}
+interface {{ inside_port }}.{{ l.dot1q }}
+ vlan {{ l.dot1q }}
+ nameif {{ l.nameif }}
+ security-level 50
+ ip address {{ l.ip }} 255.255.255.252
+{% endfor %}
+{% if full %}
+!
+{% endif %}
+same-security-traffic permit inter-interface
+{% if full %}
+!
+{% endif %}
+{% for l in edge_links %}
+object-group network NET-{{ l.vrf }}
+{% for n in l.nets %}
+ network-object {{ n.net }} {{ n.mask }}
+{% endfor %}
+{% endfor %}
+object-group network NET-ALL-TENANTS
+ network-object {{ tenant_summary.net }} {{ tenant_summary.mask }}
+{% if full %}
+!
+{% for l in edge_links %}
+{% for a in l.acl %}
+{{ a }}
+{% endfor %}
+access-group {{ l.vrf }}_IN in interface {{ l.nameif }}
+{% endfor %}
+!
+{% endif %}
+{% for l in edge_links if l.internet %}
+nat ({{ l.nameif }},outside) after-auto source dynamic NET-{{ l.vrf }} interface
+{% endfor %}
+{% if full %}
+!
+{% endif %}
+policy-map global_policy
+ class inspection_default
+  inspect icmp
+{% if full %}
+!
+{% endif %}
+{% if track_ip | default('') %}
+sla monitor 10
+ type echo protocol ipIcmpEcho {{ track_ip }} interface outside
+ frequency 5
+sla monitor schedule 10 life forever start-time now
+track 10 rtr 10 reachability
+{% if outside.mode == 'dhcp' %}
+{# the DHCP default route follows the health check; edge.yaml re-enters "ip address dhcp setroute" once so it takes effect #}
+interface {{ outside_port }}
+ dhcp client route track 10
+ ip address dhcp setroute
+{% endif %}
+{% if full %}
+!
+{% endif %}
+{% endif %}
+{% if outside.mode != 'dhcp' %}
+route outside 0.0.0.0 0.0.0.0 {{ outside.gateway }} 1{{ ' track 10' if track_ip | default('') else '' }}
+{% endif %}
+prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+prefix-list NO-DEFAULT seq 5 deny 0.0.0.0/0
+prefix-list NO-DEFAULT seq 10 permit 0.0.0.0/0 le 32
+{% if full %}
+!
+{% endif %}
+router bgp {{ bgp_asn }}
+ bgp log-neighbor-changes
+ address-family ipv4 unicast
+{% for l in edge_links %}
+  neighbor {{ l.peer_ip }} remote-as {{ l.peer_asn }}
+  neighbor {{ l.peer_ip }} activate
+  neighbor {{ l.peer_ip }} prefix-list DEFAULT-ONLY out
+  neighbor {{ l.peer_ip }} prefix-list NO-DEFAULT in
+{% endfor %}
+  network 0.0.0.0
+ exit-address-family

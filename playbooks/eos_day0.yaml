@@ -1,0 +1,156 @@
+# Usage: ansible-playbook -i fabrics/<name>/inventory.yaml playbooks/eos_day0.yaml   (or dci/<name>/...)
+#        add  -e only=AP-LEAF-01  to prepare one switch (not --limit: this play runs on automation1 itself,
+#        so --limit leaves it nothing to run on). The pages do this for you when you pick one switch.
+#
+# Zero-touch provisioning (ZTP) for Arista EOS. For every switch with a MAC in the inventory it writes:
+#   ~/.local/state/fabric-platform/ztp/<management IP>.cfg   its first-boot config (readable by hugh only)
+#   /srv/fabric-dhcp/<fabric>-ztp.hosts                       its DHCP reservation, tagged eos-ztp
+# and forgets the switch's saved SSH key (a switch rebuilt by ZTP has a new one).
+#
+# On first boot (no startup-config, ZTP on) the switch asks DHCP, gets its management IP and, through the
+# eos-ztp tag, the boot file http://<automation1>:8000/api/ztp/eos. The API hands each switch only the
+# config written for its own IP; EOS saves it as startup-config and reboots with it. Then eos_fabric (or
+# eos_dci) configures the rest. One-time setup on automation1: see "Arista ZTP" in the README.
+- name: Generate the ZTP files for Arista switches
+  hosts: localhost
+  gather_facts: false
+  vars:
+    first: "{{ groups['all'] | first }}"
+    folder: "{{ hostvars[first].inventory_dir | basename }}"
+    ztp_dir: "{{ lookup('env', 'HOME') }}/.local/state/fabric-platform/ztp"
+    switches: "{{ groups['all'] | map('extract', hostvars) | selectattr('mac', 'defined') | map(attribute='inventory_hostname') | list }}"
+    # The switches to prepare: all with a MAC, or only the one asked for. The DHCP reservations always
+    # cover every switch with a MAC, so preparing one never drops the others.
+    targets: "{{ [only] if (only | default('')) | length > 0 else switches }}"
+
+  tasks:
+    - name: Any switches with a MAC?
+      ansible.builtin.assert:
+        that: switches | length > 0
+        fail_msg: "No switch in this inventory has a MAC: add them in the Arista designer (Switches table), Save, then run this again"
+        quiet: true
+
+    - name: The switch asked for has a MAC
+      ansible.builtin.assert:
+        that: only in switches
+        fail_msg: "{{ only }} has no MAC (or is not in this inventory): add its Management1 MAC in the Arista designer, Save, then run this again"
+        quiet: true
+      when: (only | default("")) | length > 0
+
+    - name: The DHCP folder exists and is writable without sudo (as for NX-OS POAP)
+      ansible.builtin.stat:
+        path: /srv/fabric-dhcp
+      register: dhcpdir
+
+    - name: Stop if it is not
+      ansible.builtin.assert:
+        that: dhcpdir.stat.exists and dhcpdir.stat.writeable
+        fail_msg: "/srv/fabric-dhcp is missing or not writable - do the one-time setup in the README (Arista ZTP)"
+        quiet: true
+
+    - name: Check every switch's name, MAC and management IP (nothing is written if one is wrong)
+      ansible.builtin.assert:
+        that:
+          - item is match('^[A-Za-z0-9-]{1,63}$')
+          - hostvars[item].mac | lower is match('^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+          - hostvars[item].ansible_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
+        fail_msg: "{{ item }}: the name, MAC ({{ hostvars[item].mac }}) or IP ({{ hostvars[item].ansible_host }}) is not valid"
+        quiet: true
+      loop: "{{ switches }}"
+
+    - name: No two switches share a MAC or an IP
+      ansible.builtin.assert:
+        that:
+          - macs | length == macs | unique | length
+          - ips | length == ips | unique | length
+        fail_msg: "Two switches have the same MAC or management IP"
+        quiet: true
+      vars:
+        macs: "{{ switches | map('extract', hostvars, 'mac') | map('lower') | list }}"
+        ips: "{{ switches | map('extract', hostvars, 'ansible_host') | list }}"
+
+    - name: Hash the admin password from the vault (salted SHA-512, the same as EOS stores it)
+      ansible.builtin.command:
+        argv: [openssl, passwd, -6, -stdin]
+        stdin: "{{ hostvars[first].ansible_password }}"
+      register: hashed
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Folder for the first-boot configs (hugh only)
+      ansible.builtin.file:
+        path: "{{ ztp_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write each switch's first-boot config
+      ansible.builtin.template:
+        src: ../templates/eos_day0.j2
+        dest: "{{ ztp_dir }}/{{ hostvars[item].ansible_host }}.cfg"
+        mode: "0600"
+      vars:
+        h: "{{ hostvars[item] }}"
+        admin_hash: "{{ hashed.stdout }}"
+      loop: "{{ targets }}"
+      diff: false          # the file holds the password hash: never print it
+
+    - name: Forget each switch's saved SSH key (a rebuilt switch has a new one)
+      ansible.builtin.known_hosts:
+        name: "{{ hostvars[item].ansible_host }}"
+        state: absent
+      loop: "{{ targets }}"
+      changed_when: false
+
+    - name: Write the DHCP reservations, tagged eos-ztp
+      ansible.builtin.copy:
+        dest: "/srv/fabric-dhcp/{{ folder }}-ztp.hosts"
+        mode: "0644"
+        content: |
+          # {{ folder }} - Arista ZTP reservations from eos_day0.yaml, do not edit
+          # Read by dnsmasq through dhcp-hostsdir=/srv/fabric-dhcp: MAC,tag,management IP,hostname
+          {% for sw in switches %}
+          {{ hostvars[sw].mac | lower }},set:eos-ztp,{{ hostvars[sw].ansible_host }},{{ sw | lower }}
+          {% endfor %}
+      register: reservations
+
+    # dnsmasq re-reads a changed reservations file but keeps the entries it already had, so a corrected MAC
+    # would leave the old one in place. A restart loads the file cleanly. It only runs when the file changed,
+    # through one narrow sudo rule (README, Arista ZTP): this command and nothing else, no password.
+    - name: Restart dnsmasq so it loads the new reservations cleanly
+      ansible.builtin.command:
+        argv: [sudo, -n, /usr/bin/systemctl, restart, dnsmasq]
+      register: dnsmasq_restart
+      failed_when: false
+      when: reservations.changed
+
+    - name: dnsmasq is running
+      ansible.builtin.command:
+        argv: [systemctl, is-active, dnsmasq]
+      register: dnsmasq_state
+      failed_when: false
+      changed_when: false
+      check_mode: false
+      when: reservations.changed and not ansible_check_mode
+
+    - name: Stop if dnsmasq did not restart
+      ansible.builtin.assert:
+        that:
+          - dnsmasq_restart.rc == 0
+          - dnsmasq_state.stdout | default('') == 'active'
+        fail_msg: >-
+          The files are written, but dnsmasq was not restarted
+          ({{ (dnsmasq_restart.stderr | default('') or dnsmasq_state.stdout | default('') or 'no detail') | trim }}).
+          If the sudo rule is missing, add it (README, Arista ZTP); for now run: sudo systemctl restart dnsmasq.
+          If dnsmasq will not start, see: journalctl -xeu dnsmasq.service
+        quiet: true
+      when: reservations.changed and not ansible_check_mode
+
+    - name: What happens next
+      ansible.builtin.debug:
+        msg:
+          - "Ready for ZTP: {{ targets | join(', ') }}{{ '' if targets == switches else ' (reservations kept for ' ~ (switches | difference(targets) | join(', ') or 'no others') ~ ')' }}"
+          - "{{ 'DHCP reservations changed: dnsmasq restarted and loaded them.' if reservations.changed and not ansible_check_mode else ('DHCP reservations would change (dnsmasq is restarted on a real run).' if reservations.changed else 'DHCP reservations unchanged.') }}"
+          - "Boot each one with no startup-config (a new switch, or: write erase, then reload)."
+          - "It gets its IP and first-boot config by itself, reboots with it, and answers on eAPI a few minutes later."
+          - "Then run eos_fabric (or eos_dci). The Operations page shows when each switch is reachable."

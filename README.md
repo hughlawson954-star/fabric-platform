@@ -106,6 +106,48 @@ Optional settings for the operations monitor: `FABRIC_WATCH_SECONDS` (background
 0 turns them off), `FABRIC_EVENT_LOG` (event log file, default
 `~/.local/state/fabric-platform/events.jsonl`).
 
+## Arista ZTP (zero-touch first boot)
+
+Give each switch its Management1 MAC in the Arista designer (Switches table, and the DCI routers' table), Save, then
+run `eos_day0`. It writes each switch's first-boot config (hostname, management address, admin login as a salted
+SHA-512 hash from the vault, eAPI on) to `~/.local/state/fabric-platform/ztp/<ip>.cfg`, readable by hugh only, and its
+DHCP reservation, tagged `eos-ztp`, to `/srv/fabric-dhcp/<fabric>-ztp.hosts`. A switch that boots with no
+startup-config gets its address and the boot file `http://<automation1>:8000/api/ztp/eos` from dnsmasq; the API gives
+each switch only the config written for its own address. EOS saves it, reboots, and is then reachable over eAPI for
+`eos_fabric` or `eos_dci`.
+
+Pick one switch in the designer's Switches list to prepare only that one (from the command line:
+`-e only=AP-LEAF-01`, not `--limit`, because the play runs on automation1 itself). The DHCP reservations always
+cover every switch with a MAC, so preparing one never drops the others.
+
+One-time setup on automation1 (the rest, `/srv/fabric-dhcp`, is already there for NX-OS POAP):
+```
+echo 'dhcp-option-force=tag:eos-ztp,option:bootfile-name,"http://10.50.99.10:8000/api/ztp/eos"' | sudo tee /etc/dnsmasq.d/arista-ztp.conf
+sudo sed -i 's/^dhcp-option=option:tftp-server,/dhcp-option=tag:!eos-ztp,option:tftp-server,/' /etc/dnsmasq.d/ztp.conf
+sudo dnsmasq --test && sudo systemctl restart dnsmasq && systemctl is-active dnsmasq
+echo 'hugh ALL=(root) NOPASSWD: /usr/bin/systemctl restart dnsmasq' | sudo tee /etc/sudoers.d/fabric-dnsmasq >/dev/null
+sudo chmod 0440 /etc/sudoers.d/fabric-dnsmasq && sudo visudo -cf /etc/sudoers.d/fabric-dnsmasq
+```
+The last two lines let the platform (running as hugh) restart dnsmasq, and do nothing else: that one command,
+no password. `eos_day0` uses it whenever the reservations file changes, because dnsmasq re-reads a changed
+file but keeps the entries it already had, so a corrected MAC would otherwise leave the old one in place.
+The second line stops dnsmasq sending the TFTP server (option 66) to Arista ZTP switches. EOS fetches the boot
+file over TFTP from that server whenever it is sent, so without this it asks TFTP for a file named after the URL
+and never reaches the platform. NX-OS POAP still gets it. Don't leave backup copies (such as `ztp.conf.bak`) in
+`/etc/dnsmasq.d`: dnsmasq reads every file there, so the duplicate settings stop it starting.
+
+To run ZTP again on a built switch (console):
+```
+dir flash: | include zerotouch        ! a switch built by hand has zerotouch-config from `zerotouch disable`
+delete flash:zerotouch-config         ! while that file exists, EOS never starts ZTP
+write erase
+reload                                ! answer no to saving the config
+```
+On the console, ZTP shows the DHCP offer (with `Boot File: http://...`), the download, then a reboot. The
+designer's ZTP line, or `curl -s localhost:8000/api/ztp/status`, shows when each switch fetched its config.
+Then run `eos_fabric` (or `eos_dci`) for that switch. The snapshot the deploy takes first holds only the
+first-boot config: to go back to the switch as it was, restore the snapshot from before the `write erase`.
+
 ## Credentials
 
 There are no passwords in this repository. Device logins are kept in Ansible Vault files, which are

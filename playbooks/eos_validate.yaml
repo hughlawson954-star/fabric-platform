@@ -1,0 +1,62 @@
+# Checks an Arista EOS fabric built by eos_fabric: BFD and underlay BGP to every link neighbor,
+# EVPN to every peer in the design, and the tenant VRFs on the gateways. Read-only.
+# For the whole corporation (routes and traffic between sites), use the test centre.
+
+- name: Check the Arista fabric
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read BGP, EVPN and BFD
+      arista.eos.eos_command:
+        commands:
+          - {command: "show ip bgp summary", output: json}
+          - {command: "show bgp evpn summary", output: json}
+          - {command: "show bfd peers", output: json}
+      register: show
+
+    - name: Work out what is up
+      ansible.builtin.set_fact:
+        underlay_up: "{{ ((show.stdout[0].vrfs | default({})).default | default({})).peers | default({}) | dict2items | selectattr('value.peerState', 'equalto', 'Established') | map(attribute='key') | list }}"
+        evpn_up: "{{ ((show.stdout[1].vrfs | default({})).default | default({})).peers | default({}) | dict2items | selectattr('value.peerState', 'equalto', 'Established') | map(attribute='key') | list }}"
+        underlay_want: "{{ p2p_links | map(attribute='peer_ip') | list }}"
+        evpn_want: "{{ evpn_peers | default([]) | map(attribute='ip') | list }}"
+
+    - name: Underlay BGP to every link neighbor
+      ansible.builtin.assert:
+        that: underlay_want | difference(underlay_up) | length == 0
+        fail_msg: "Not Established: {{ underlay_want | difference(underlay_up) | join(', ') }}"
+        success_msg: "{{ underlay_want | length }} underlay sessions Established"
+
+    - name: EVPN to every peer in the design
+      ansible.builtin.assert:
+        that: evpn_want | difference(evpn_up) | length == 0
+        fail_msg: "Not Established: {{ evpn_want | difference(evpn_up) | join(', ') }}"
+        success_msg: "{{ evpn_want | length }} EVPN sessions Established"
+      when: evpn_want | length > 0
+
+    - name: BFD up to every link neighbor
+      ansible.builtin.assert:
+        that: >-
+          (show.stdout[2].vrfs.default.ipv4Neighbors | default({})).get(item.peer_ip, {}) | to_json
+          is search('"status": "up"')
+        fail_msg: "BFD to {{ item.peer }} ({{ item.peer_ip }}) on {{ item.port }} is not up"
+        quiet: true
+      loop: "{{ p2p_links }}"
+      loop_control:
+        label: "{{ item.port }} -> {{ item.peer }}"
+
+    - name: Gateways import tenant routes (BGP runs in each VRF)
+      arista.eos.eos_command:
+        commands: "{{ tenant_vrfs | map(attribute='name') | map('regex_replace', '^(.*)$', 'show ip bgp vrf \\1') | list }}"
+      register: vrfs
+      when: role == 'gateway'
+
+    - name: Each tenant VRF on a gateway has routes
+      ansible.builtin.assert:
+        that: item.1 is search('\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+')
+        fail_msg: "{{ item.0 }} has no BGP routes on {{ inventory_hostname }}: check its router-id and route targets under router bgp"
+        success_msg: "{{ item.0 }} has routes"
+      loop: "{{ tenant_vrfs | default([]) | map(attribute='name') | zip(vrfs.stdout | default([])) | list }}"
+      loop_control:
+        label: "{{ item.0 }}"
+      when: role == 'gateway'

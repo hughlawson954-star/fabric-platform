@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arista fabric designer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.alt{background:var(--card)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
+h3{font-size:18px;margin:18px 0 8px}
+a{color:var(--teal);font-weight:600}
+header p,.lead{color:var(--soft);max-width:72ch;margin:.4em 0 12px}
+.links{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap}
+.links a{text-decoration:none}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.alt input,.alt select{background:var(--bg)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:600}
+label span{display:block;margin-bottom:3px}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend{font-weight:800;font-size:18px;margin-bottom:8px;padding:0}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.cols{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.btn{min-height:44px;padding:8px 14px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
+.btn.small{min-height:36px;padding:4px 10px;font-size:14px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.note{font-size:13px;color:var(--soft);margin:4px 0 0}
+#issues{list-style:none;margin:0 0 14px;padding:0}
+#issues li{padding:8px 10px;border-radius:6px;margin-bottom:6px;font-size:14px}
+#issues .err{background:var(--claret);color:#fff}
+#issues .warn{border:1px solid var(--amber);color:var(--amber)}
+#issues .ok{border:1px solid var(--teal);color:var(--teal)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;font-variant-numeric:tabular-nums}
+#tentab td{padding:4px 6px 4px 0}#tentab input,#tentab select{min-height:36px;padding:4px 6px;font-size:14px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;line-height:1.45;max-height:560px;overflow:auto;margin:0}
+.alt pre{background:var(--bg)}
+.status{font-size:14px;font-weight:600}.status.good{color:var(--teal)}.status.bad{color:var(--claret)}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--soft)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Arista fabric designer</h1>
+  <p>One data centre of a multi-site Arista EOS corporation: two spines (EVPN route servers), two leaves, and two multi-domain EVPN gateways joined to the DCI routers. Addressing follows the corporation's numbering scheme from the site number, so the same page builds DC-US, DC-EU or DC-AP. The playbook sends the configuration over eAPI.</p>
+  <nav class="links"><a href="#plan">Plan</a><a href="#edge">Firewall and internet</a><a href="#dci">DCI routers</a><a href="#config">Config preview</a><a href="#files">Ansible files</a><a href="#deploy">Save and deploy</a></nav>
+ </div>
+</header>
+
+<section class="band alt">
+ <div class="wrap">
+  <div class="row">
+   <label style="flex:1 1 220px"><span>Open a saved Arista fabric</span><select id="fabsel"><option value="">(new fabric)</option></select></label>
+   <button type="button" class="btn" id="fabopen">Open</button>
+  </div>
+  <p class="status" id="openmsg" role="status"></p>
+ </div>
+</section>
+
+<section class="band" id="design">
+ <div class="wrap cols">
+  <form id="f" autocomplete="off" onsubmit="return false">
+   <fieldset>
+    <legend>Corporation</legend>
+    <div class="grid2">
+     <label><span>Corporation</span><input data-k="corp"></label>
+     <label><span>Sites in DCI order (code:number)</span><input data-k="sites"></label>
+     <label><span>DCI routers</span><input data-k="dcis"></label>
+     <label><span>DCI BGP AS</span><input data-k="dciAsn" type="number"></label>
+     <label><span>DCI link pool (/24)</span><input data-k="dciPool"></label>
+     <label><span>Management /24</span><input data-k="mgmt"></label>
+    </div>
+    <p class="note">Every site has the same numbering: site n uses loopbacks 10.255.n.x, VTEPs 10.254.n.x, links 10.1n.0.0/24, tenant subnets 10.10n.t.0/24, BGP AS 651n0 to 651n9 and management .(200+10n+x). The DCI links are numbered in the site order above.</p>
+   </fieldset>
+   <fieldset>
+    <legend>This data centre</legend>
+    <div class="grid2">
+     <label><span>Site</span><select data-k="site" id="site"></select></label>
+     <label><span>Fabric name on automation1</span><input data-k="name"></label>
+     <label><span>MTU</span><input data-k="mtu" type="number"></label>
+     <label><span>BFD interval (ms) x multiplier</span><input data-k="bfd"></label>
+    </div>
+   </fieldset>
+   <fieldset>
+    <legend>Tenants</legend>
+    <div class="scroll"><table id="tentab"></table></div>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="addten">Add tenant</button></div>
+    <p class="note">Each tenant is an L3 VRF (symmetric IRB, Type-5 routes between the sites). Its host port sits on LEAF-01 or LEAF-02. The firewall hangs off LEAF-02 Ethernet4 with one subinterface per tenant; which tenants may talk is the firewall's policy, not the fabric's.</p>
+   </fieldset>
+  </form>
+  <div>
+   <h2>Checks</h2>
+   <ul id="issues"></ul>
+   <h3>Switches</h3>
+   <div class="scroll"><table id="devtab"></table></div>
+   <p class="note">MAC: the switch's Management1 MAC, for zero-touch first boot (ZTP). In GNS3: the node's first adapter, or <code>show interfaces Management1</code> on its console. Leave empty for a switch you set up by hand.</p>
+   <p class="note" id="ztpnote"></p>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="plan">
+ <div class="wrap">
+  <h2>Plan</h2>
+  <h3>Cabling and links</h3>
+  <div class="scroll"><table id="cabtab"></table></div>
+  <h3>BGP</h3>
+  <div class="scroll"><table id="bgptab"></table></div>
+  <h3>Tenant networks</h3>
+  <div class="scroll"><table id="nettab"></table></div>
+ </div>
+</section>
+
+<section class="band" id="edge">
+ <div class="wrap">
+  <h2>Firewall and internet (edge)</h2>
+  <p class="lead">The firewall behind <span id="e_leaf">LEAF-02</span> Ethernet4: one subinterface per tenant, which tenants may talk, NAT to the internet and an internet health check. The leaf's side (the subinterfaces and eBGP in each tenant VRF) is part of the fabric config. Save edge writes the firewall as an edge, so the operations page shows the firewall and the internet for this site.</p>
+  <div class="cols">
+   <form id="ef" autocomplete="off" onsubmit="return false">
+    <fieldset>
+     <legend>Firewall</legend>
+     <div class="grid2">
+      <label><span>Inside port (to the leaf)</span><input data-e="inside"></label>
+      <label><span>Outside port (internet)</span><input data-e="outside"></label>
+      <label><span>Management port</span><input data-e="mport"></label>
+      <label><span>Outside address</span><select data-e="omode"><option value="dhcp">DHCP (GNS3 NAT)</option><option value="static">Static</option></select></label>
+      <label class="ostatic"><span>Outside IP/length</span><input data-e="oip" placeholder="203.0.113.2/29"></label>
+      <label class="ostatic"><span>Outside gateway</span><input data-e="ogw"></label>
+      <label><span>Health check target</span><input data-e="track"></label>
+      <label><span>Internet test address</span><input data-e="test"></label>
+     </div>
+     <p class="note">The health check pings its target from the outside port every 5 s. While it answers, the firewall keeps its DHCP default route and sends the default to the leaf; when it stops, the default is withdrawn. Leave it empty for no check.</p>
+    </fieldset>
+   </form>
+   <div>
+    <h3 style="margin-top:0">Policy</h3>
+    <div class="scroll"><table id="poltab"></table></div>
+    <p class="note">Tenants talk only through this site's firewall and only where ticked; traffic to another tenant anywhere else is denied. Tenants allowed out are translated to the outside address.</p>
+   </div>
+  </div>
+  <h3>Firewall config preview</h3>
+  <p class="note" id="asanote">What eos_edge makes the firewall match, rendered on automation1.</p>
+  <pre id="asacfg" style="margin-top:8px"></pre>
+  <details style="margin-top:10px"><summary>Edge files (edge/<span id="edirname"></span>/)</summary><pre id="efilesout" style="margin-top:8px"></pre></details>
+  <div id="edgeui" hidden>
+   <h3>Save and deploy the firewall</h3>
+   <div class="row"><button type="button" class="btn fill" id="esave">Save edge</button><span class="status" id="esavemsg" role="status"></span></div>
+   <div class="row" style="margin-top:10px">
+    <label style="flex:1 1 320px"><span>Commit message</span><input id="ecmsg"></label>
+    <button type="button" class="btn" id="ecommit">Commit</button>
+   </div>
+   <p class="status" id="ecommitmsg" role="status"></p>
+   <div class="row" style="margin-top:10px">
+    <label style="flex:0 1 320px"><span>Playbook</span><select id="epbk"><option value="eos_edge">eos_edge: configure the firewall</option><option value="eos_edge_validate">eos_edge_validate: check the edge</option></select></label>
+    <button type="button" class="btn" id="edry">Dry run</button>
+    <button type="button" class="btn fill" id="erun">Deploy</button>
+   </div>
+   <div class="panel" id="econfirm" hidden>
+    <p id="econfirmtext" style="margin-top:0"></p>
+    <div class="row"><button type="button" class="btn fill" id="econfirmyes">Deploy</button><button type="button" class="btn" id="econfirmno">Cancel</button></div>
+   </div>
+   <p class="status" id="erunmsg" role="status"></p>
+   <pre id="eout" style="min-height:100px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="dci">
+ <div class="wrap">
+  <h2>DCI routers (shared by all sites)</h2>
+  <p class="lead">The DCI routers join every site's two gateways: each router has one link to each gateway and plain eBGP with BFD on it. The EVPN between the sites runs gateway to gateway over these links. They belong to the corporation, not to one site, so they are saved once, as a DCI, from whichever site you have open.</p>
+  <div class="cols">
+   <form id="df" autocomplete="off" onsubmit="return false">
+    <div class="grid2">
+     <label><span>Router loopbacks start after</span><input data-d="dciLo"></label>
+     <label><span>Router management start after (.x)</span><input data-d="dciMgmt" type="number"></label>
+    </div>
+    <p class="note">Router r gets loopback .(start+r) and management .(start+r); the names, AS and link pool are in Corporation above.</p>
+   </form>
+   <div><div class="scroll"><table id="dcitab"></table></div></div>
+  </div>
+  <h3>DCI links</h3>
+  <div class="scroll"><table id="dlinktab"></table></div>
+  <h3>Config preview</h3>
+  <label style="max-width:320px"><span>Router</span><select id="dsel"></select></label>
+  <pre id="dcfg" style="margin-top:10px"></pre>
+  <details style="margin-top:10px"><summary>DCI files (dci/<span id="ddirname"></span>/)</summary><pre id="dfilesout" style="margin-top:8px"></pre></details>
+  <div id="dciui" hidden>
+   <h3>Save and deploy the DCI routers</h3>
+   <div class="row"><button type="button" class="btn fill" id="dsave">Save DCI</button><span class="status" id="dsavemsg" role="status"></span></div>
+   <div class="row" style="margin-top:10px">
+    <label style="flex:1 1 320px"><span>Commit message</span><input id="dcmsg"></label>
+    <button type="button" class="btn" id="dcommit">Commit</button>
+   </div>
+   <p class="status" id="dcommitmsg" role="status"></p>
+   <div class="row" style="margin-top:10px">
+    <label style="flex:0 1 320px"><span>Playbook</span><select id="dpbk"><option value="eos_dci">eos_dci: configure the DCI routers</option><option value="eos_dci_validate">eos_dci_validate: check the DCI routers</option><option value="eos_day0">eos_day0: zero-touch first boot (ZTP) files</option></select></label>
+    <button type="button" class="btn" id="ddry">Dry run</button>
+    <button type="button" class="btn fill" id="drun">Deploy</button>
+   </div>
+   <div class="panel" id="dconfirm" hidden>
+    <p id="dconfirmtext" style="margin-top:0"></p>
+    <div class="row"><button type="button" class="btn fill" id="dconfirmyes">Deploy</button><button type="button" class="btn" id="dconfirmno">Cancel</button></div>
+   </div>
+   <p class="status" id="drunmsg" role="status"></p>
+   <pre id="dout" style="min-height:100px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="config">
+ <div class="wrap">
+  <h2>Config preview</h2>
+  <p class="lead" id="cfgnote">What eos_fabric sends to the switch, rendered on automation1 by the same template the playbook uses.</p>
+  <label style="max-width:320px"><span>Switch</span><select id="sel"></select></label>
+  <pre id="cfg" style="margin-top:10px"></pre>
+ </div>
+</section>
+
+<section class="band alt" id="files">
+ <div class="wrap">
+  <h2>Ansible files</h2>
+  <p class="lead">What Save writes to fabrics/<span id="dirname1"></span>/ on automation1.</p>
+  <pre id="filesout"></pre>
+ </div>
+</section>
+
+<section class="band" id="deploy">
+ <div class="wrap">
+  <h2>Save and deploy</h2>
+  <p class="lead" id="apinote"></p>
+  <div id="apiui" hidden>
+   <h3>1 Save</h3>
+   <div class="row">
+    <label style="flex:0 1 380px" id="loginwrap"><span>Switch login for a new fabric</span><select id="login"></select></label>
+    <button type="button" class="btn fill" id="save">Save</button>
+   </div>
+   <p class="note">Writes fabrics/<span id="dirname"></span>/. A new fabric copies the eAPI login (connection.yaml and the encrypted vault) from the chosen test plan or Arista fabric; the password is never sent to this page.</p>
+   <p class="status" id="savemsg" role="status"></p>
+   <h3>2 Commit to Git</h3>
+   <div class="row">
+    <label style="flex:1 1 320px"><span>Commit message</span><input id="cmsg"></label>
+    <label style="display:flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" id="cpush" style="width:auto;min-height:0"> Push to GitHub</label>
+    <button type="button" class="btn" id="commitbtn">Commit</button>
+   </div>
+   <p class="status" id="commitmsg" role="status"></p>
+   <h3>3 Run a playbook</h3>
+   <div class="row">
+    <label style="flex:0 1 300px"><span>Playbook</span><select id="pbk"><option value="eos_fabric">eos_fabric: configure the fabric</option><option value="eos_validate">eos_validate: check the fabric</option><option value="eos_day0">eos_day0: zero-touch first boot (ZTP) files</option></select></label>
+    <label style="flex:0 1 220px"><span>Switches</span><select id="lim"></select></label>
+    <button type="button" class="btn" id="dry">Dry run</button>
+    <button type="button" class="btn fill" id="run">Deploy</button>
+   </div>
+   <p class="note">Dry run opens a config session on each switch, shows the difference and aborts the session: nothing changes. Deploy adds and changes lines only; it never removes configuration.</p>
+   <div class="panel" id="confirm" hidden>
+    <p id="confirmtext" style="margin-top:0"></p>
+    <div class="row"><button type="button" class="btn fill" id="confirmyes">Deploy</button><button type="button" class="btn" id="confirmno">Cancel</button></div>
+   </div>
+   <p class="status" id="runmsg" role="status"></p>
+   <pre id="out" style="min-height:120px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'fabric';
+const isIp=s=>/^\d{1,3}(\.\d{1,3}){3}$/.test(s)&&s.split('.').every(x=>+x<=255);
+
+function def(){return{
+ corp:'SARISTA',sites:'US:1, EU:2, AP:3',dcis:'DCI-R1, DCI-R2',dciAsn:65000,dciPool:'10.10.0.0/24',mgmt:'10.50.99.0/24',
+ site:'AP',name:'SARISTA-AP',mtu:9214,bfd:'1000x3',
+ edge:{inside:'GigabitEthernet0/1',outside:'GigabitEthernet0/0',mport:'Management0/0',omode:'dhcp',oip:'',ogw:'',track:'8.8.8.8',test:'8.8.8.8'},
+ pairs:['TENANT-A|TENANT-B'],dciLo:'10.255.0.100',dciMgmt:240,macs:{},
+ tenants:[
+  {name:'TENANT-A',vni:50001,vlan:11,tag:101,leaf:1,port:'Ethernet3',host:'PC-A'},
+  {name:'TENANT-B',vni:50002,vlan:12,tag:102,leaf:2,port:'Ethernet3',host:'PC-B'},
+  {name:'TENANT-C',vni:50003,vlan:13,tag:103,leaf:1,port:'Ethernet4',host:'PC-C'}]}}
+
+let S=null,M=null,REG=[],TESTPLANS=[],API=false,RUN=false,SAVED=false,ESAVED=false,DSAVED=false,EDGES=[],DCIS=[];
+
+// ---------- the design ----------
+function parseSites(t){return String(t).split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const[c,n]=x.split(':').map(y=>y.trim());return{code:c,n:+n}})}
+function model(){
+ const err=[],warn=[];
+ const sites=parseSites(S.sites);
+ if(!sites.length||sites.some(s=>!/^[A-Z][A-Z0-9]{0,5}$/.test(s.code)||!(s.n>=1&&s.n<=9)))err.push('Sites: write each as CODE:number, for example US:1, with a site number from 1 to 9.');
+ if(new Set(sites.map(s=>s.code)).size!==sites.length||new Set(sites.map(s=>s.n)).size!==sites.length)err.push('Sites: each code and number must be used once.');
+ const pos=sites.findIndex(s=>s.code===S.site),me=sites[pos];
+ if(!me){err.push('Pick this data centre from the sites.');return{err,warn}}
+ const d=me.n,dc=me.code,N=sites.length;
+ const routers=String(S.dcis).split(',').map(x=>x.trim()).filter(Boolean);
+ if(routers.length!==2)err.push('DCI routers: name two, for example DCI-R1, DCI-R2.');
+ const pool=/^(\d+\.\d+\.\d+)\.0\/24$/.exec(String(S.dciPool).trim());if(!pool||!isIp(pool[1]+'.0'))err.push('DCI link pool: a /24 such as 10.10.0.0/24.');
+ if(N*2*2*2>256)err.push('Too many sites for one /24 of DCI links.');
+ const mg=/^(\d+\.\d+\.\d+)\.0\/24$/.exec(String(S.mgmt).trim());if(!mg||!isIp(mg[1]+'.0'))err.push('Management: a /24 such as 10.50.99.0/24.');
+ const bm=/^(\d+)\s*x\s*(\d+)$/.exec(String(S.bfd));if(!bm)err.push('BFD: write interval x multiplier, for example 1000x3.');
+ if(!(+S.mtu>=1500&&+S.mtu<=9214))err.push('MTU: 1500 to 9214.');
+ const T=S.tenants;
+ if(!T.length)err.push('Add at least one tenant.');
+ for(const[k,l]of[['name','name'],['vni','VNI'],['vlan','VLAN'],['tag','firewall tag']])if(new Set(T.map(t=>String(t[k]))).size!==T.length)err.push(`Tenants: each ${l} must be different.`);
+ T.forEach((t,i)=>{
+  if(!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(t.name))err.push(`Tenant ${i+1}: the VRF name needs letters, digits, - or _.`);
+  if(!(+t.vni>=1&&+t.vni<=16777215))err.push(`${t.name}: VNI 1 to 16777215.`);
+  if(!(+t.vlan>=2&&+t.vlan<=4094))err.push(`${t.name}: VLAN 2 to 4094.`);
+  if(!(+t.tag>=2&&+t.tag<=4094))err.push(`${t.name}: firewall tag 2 to 4094.`);
+  if(!/^Ethernet\d+$/.test(t.port)||['Ethernet1','Ethernet2'].includes(t.port)||(+t.leaf===2&&t.port==='Ethernet4'))err.push(`${t.name}: ${t.port} is not free on LEAF-0${t.leaf} (Ethernet1-2 go to the spines, Ethernet4 on LEAF-02 to the firewall).`);
+ });
+ for(const l of[1,2]){const ps=T.filter(t=>+t.leaf===l).map(t=>t.port);if(new Set(ps).size!==ps.length)err.push(`LEAF-0${l}: two tenants on the same port.`)}
+ if(T.length>63)err.push('At most 63 tenants (firewall links are /30s in one /24).');
+ if(err.length)return{err,warn};
+
+ const asn=r=>65100+10*d+{spine:0,leaf1:1,leaf2:2,fw:8,gw:9}[r],lo0=n=>`10.255.${d}.${n}`,mgmt=n=>`${mg[1]}.${200+10*d+n}`;
+ const name=r=>`${dc}-${r}`,p=`10.1${d}.0`,dp=pool[1];
+ // every link: a (switch, port, ip) <-> b
+ const L=[];let idx=0;
+ for(const s of[1,2])[['LEAF-01','leaf1'],['LEAF-02','leaf2'],['GW-01','gw'],['GW-02','gw']].forEach(([dev,r],j)=>{
+  L.push({a:name('SPINE-0'+s),ap:j+1,b:name(dev),bp:s,aip:`${p}.${idx}`,bip:`${p}.${idx+1}`,aas:asn('spine'),bas:asn(r),kind:'fabric'});idx+=2});
+ L.push({a:name('GW-01'),ap:5,b:name('GW-02'),bp:5,aip:`${p}.16`,bip:`${p}.17`,aas:asn('gw'),bas:asn('gw'),kind:'gateway'});
+ for(const r of[1,2])for(const g of[1,2]){const n=(r-1)*2*N+pos*2+(g-1);
+  L.push({a:name('GW-0'+g),ap:2+r,b:routers[r-1]||'DCI-R'+r,bp:pos*2+g,aip:`${dp}.${2*n}`,bip:`${dp}.${2*n+1}`,aas:asn('gw'),bas:+S.dciAsn,kind:'dci'})}
+ const linksOf=dev=>L.flatMap(l=>l.a===dev?[{port:l.ap,peer:l.b,pport:l.bp,ip:l.aip,pip:l.bip,pas:l.bas,kind:l.kind}]:l.b===dev?[{port:l.bp,peer:l.a,pport:l.ap,ip:l.bip,pip:l.aip,pas:l.aas,kind:l.kind}]:[]).sort((x,y)=>x.port-y.port);
+ const grp=(role,x)=>role!=='gateway'?'UNDERLAY':x.kind==='dci'?'DCI':x.kind==='gateway'?'PEER-GW':'SPINE';
+ const p2p=(dev,role)=>linksOf(dev).map(x=>({port:'Ethernet'+x.port,ip:x.ip+'/31',peer:x.peer,peer_port:'Ethernet'+x.pport,peer_ip:x.pip,peer_asn:x.pas,group:grp(role,x)}));
+ const sp=(s)=>({name:name('SPINE-0'+s),ip:lo0(s),asn:asn('spine')});
+ const fab={fabric:{name:S.name,platform:'eos',design:'multi-domain-dc',site:dc,site_id:d,spine_asn:asn('spine'),gateway_asn:asn('gw'),mtu:+S.mtu,bfd:{interval:+bm[1],multiplier:+bm[2]}},
+  tenant_vrfs:T.map(t=>({name:t.name,l3vni:+t.vni}))};
+ const H={};
+ for(const s of[1,2]){const dev=name('SPINE-0'+s);
+  H[dev]={role:'spine',platform:'eos',mgmt_ip:mgmt(s),loopback0:lo0(s)+'/32',bgp_asn:asn('spine'),p2p_links:p2p(dev,'spine'),
+   evpn_peers:[[11,'leaf1','LEAF-01'],[12,'leaf2','LEAF-02'],[21,'gw','GW-01'],[22,'gw','GW-02']].map(([n,r,nm])=>({name:name(nm),ip:lo0(n),asn:asn(r),group:'EVPN'}))}}
+ for(const l of[1,2]){const dev=name('LEAF-0'+l),n=10+l;
+  const v={role:'leaf',platform:'eos',mgmt_ip:mgmt(2+l),loopback0:lo0(n)+'/32',bgp_asn:asn('leaf'+l),p2p_links:p2p(dev,'leaf'),
+   loopback1:`10.254.${d}.${n}/32`,evpn_peers:[1,2].map(s=>({...sp(s),group:'EVPN'})),
+   networks:T.map((t,i)=>({t,i})).filter(x=>+x.t.leaf===l).map(({t,i})=>({vlan:+t.vlan,vrf:t.name,gateway:`10.10${d}.${i+1}.1/24`,port:t.port,host:`${dc}-${t.host}`}))};
+  if(l===2)v.firewall={name:name('FW-01'),port:'Ethernet4',peer_port:'GigabitEthernet0/1',asn:asn('fw'),
+   links:T.map((t,i)=>({vrf:t.name,vlan:+t.tag,ip:`172.30.${d}.${4*i+1}/30`,peer_ip:`172.30.${d}.${4*i+2}`}))};
+  H[dev]=v}
+ for(const g of[1,2]){const dev=name('GW-0'+g);
+  H[dev]={role:'gateway',platform:'eos',mgmt_ip:mgmt(4+g),loopback0:lo0(20+g)+'/32',bgp_asn:asn('gw'),p2p_links:p2p(dev,'gateway'),
+   loopback1:`10.254.${d}.20/32`,gateway:{router_mac:`02:1c:73:0${d}:00:01`,dci_asn:+S.dciAsn},
+   evpn_peers:[...[1,2].map(s=>({...sp(s),group:'SPINE-EVPN'})),
+    ...sites.filter(x=>x.n!==d).flatMap(x=>[1,2].map(k=>({name:`${x.code}-GW-0${k}`,ip:`10.255.${x.n}.${20+k}`,asn:65100+10*x.n+9,group:'REMOTE-GW'})))]}}
+ const fw={name:name('FW-01'),mgmt:mgmt(7)};
+ // ---- the edge: the firewall behind LEAF-02, from the same numbering
+ const E=Object.assign(def().edge,S.edge||{}),inet=t=>t.internet!==false,pairs=new Set(S.pairs||[]);
+ const allowed=(a,b)=>pairs.has(a+'|'+b)||pairs.has(b+'|'+a);
+ const ifre=/^(GigabitEthernet|Management|TenGigabitEthernet)\d+\/\d+$/;
+ for(const k of['inside','outside','mport'])if(!ifre.test(E[k]))err.push(`Firewall ${k==='mport'?'management':k} port: an ASA port such as GigabitEthernet0/1.`);
+ if(new Set([E.inside,E.outside,E.mport]).size<3)err.push('Firewall: inside, outside and management need different ports.');
+ if(E.track&&!isIp(E.track))err.push('Health check target: an IPv4 address, or empty for none.');
+ if(!isIp(E.test))err.push('Internet test address: an IPv4 address.');
+ let ostatic=null;
+ if(E.omode==='static'){const m2=/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(String(E.oip).trim());
+  if(!m2||!isIp(m2[1])||+m2[2]<8||+m2[2]>30||!isIp(E.ogw))err.push('Static outside: an address with its length (203.0.113.2/29) and a gateway.');
+  else ostatic={ip:m2[1],mask:[0,1,2,3].map(i=>{const b=Math.max(0,Math.min(8,+m2[2]-8*i));return 256-2**(8-b)}).join('.'),gateway:E.ogw}}
+ if(err.length)return{err,warn};
+ const nums=sites.map(x=>x.n),lo=100+Math.min(...nums),hi=100+Math.max(...nums);let k=0;while(Math.floor(lo/2**k)*2**k+2**k-1<hi)k++;
+ const summary={net:`10.${Math.floor(lo/2**k)*2**k}.0.0`,mask:`255.${256-2**k}.0.0`};
+ const leaf2=name('LEAF-02'),fwn=fw.name;
+ const elinks=T.map((t,i)=>{const vrf=t.name,allow=T.filter(o=>o.name!==vrf&&allowed(vrf,o.name)).map(o=>o.name),A=`access-list ${vrf}_IN extended`;
+  return{dot1q:+t.tag,vrf,nameif:vrf,ip:`172.30.${d}.${4*i+2}`,peer:leaf2,peer_port:'Ethernet4',peer_ip:`172.30.${d}.${4*i+1}`,peer_asn:asn('leaf2'),internet:inet(t),allow,
+   nets:[{net:`10.10${d}.${i+1}.0`,mask:'255.255.255.0'}],
+   acl:[...allow.map(o=>`${A} permit ip object-group NET-${vrf} object-group NET-${o}`),`${A} deny ip any object-group NET-ALL-TENANTS`,...(inet(t)?[`${A} permit ip object-group NET-${vrf} any`]:[]),`${A} deny ip any any`]}});
+ const FWH={edge_role:'firewall',ansible_connection:'ansible.netcommon.network_cli',ansible_network_os:'cisco.asa.asa',ansible_become:false,
+  ansible_password:'{{ vault_asa_password }}',mgmt_port:E.mport,mgmt_ip:fw.mgmt,mgmt_mask:'255.255.255.0',bgp_asn:asn('fw'),
+  inside_port:E.inside,outside_port:E.outside,outside:ostatic?{mode:'static',...ostatic}:{mode:'dhcp'},...(E.track?{track_ip:E.track}:{}),
+  tenant_summary:summary,edge_links:elinks};
+ const pings=l=>T.map((t,i)=>({t,i})).filter(x=>+x.t.leaf===l&&inet(x.t)).map(({t,i})=>({vrf:t.name,source:`10.10${d}.${i+1}.1`}));
+ const EH={};
+ EH[leaf2]={edge_role:'border',bgp_asn:asn('leaf2'),edge_links:elinks.map(l=>({port:'Ethernet4',dot1q:l.dot1q,vrf:l.vrf,ip:l.peer_ip,peer:fwn,peer_ip:l.ip,internet:l.internet})),edge_pings:pings(2)};
+ if(pings(1).length)EH[name('LEAF-01')]={edge_role:'tenant_leaf',edge_pings:pings(1)};
+ const edge={name:slug(S.name)+'_edge',E,FWH,EH,leaf2,fwn,summary};
+ // ---- the DCI routers: every site's gateways, numbered in the site order
+ const dl=/^(\d+\.\d+\.\d+)\.(\d+)$/.exec(String(S.dciLo||'').trim());
+ if(!dl||!isIp(S.dciLo)||+dl[2]+routers.length>254)err.push('DCI router loopbacks: an address such as 10.255.0.100 (router r gets .100+r).');
+ if(!(+S.dciMgmt>=1&&+S.dciMgmt+routers.length<=254))err.push('DCI router management: a number such as 240 (router r gets .240+r).');
+ if(err.length)return{err,warn};
+ const fabOf=code=>{const f=REG.find(x=>x.platform==='eos'&&x.design&&x.design.corp===S.corp&&x.design.site===code);return f?f.name:slug(`${S.corp}-${code}`)};
+ const DR={};routers.forEach((rn,ri)=>{const r=ri+1,links=[];
+  sites.forEach((x,p)=>[1,2].forEach(g=>{const n=(r-1)*2*N+p*2+(g-1);
+   links.push({port:'Ethernet'+(p*2+g),ip:`${dp}.${2*n+1}/31`,peer:`${x.code}-GW-0${g}`,peer_port:'Ethernet'+(2+r),peer_ip:`${dp}.${2*n}`,peer_asn:65100+10*x.n+9,group:'DCI'})}));
+  DR[rn]={role:'dci',platform:'eos',mgmt_ip:`${mg[1]}.${+S.dciMgmt+r}`,loopback0:`${dl[1]}.${+dl[2]+r}/32`,bgp_asn:+S.dciAsn,p2p_links:links,evpn_peers:[]}});
+ for(const v of Object.values(DR))if([...Object.values(H).map(h=>h.mgmt_ip),fw.mgmt].includes(v.mgmt_ip))err.push(`DCI router management ${v.mgmt_ip} is also a switch of this site.`);
+ // MACs: valid, and no two switches with the same one
+ // (kept apart from err: a bad MAC blocks Save, but the tables stay up so it can be fixed)
+ const macErr=[],macs=Object.entries(S.macs||{}).filter(([n,m])=>String(m||'').trim());
+ for(const[n,m]of macs)if(!normMac(m))macErr.push(`${n}: ${m} is not a MAC address (for example 50:00:00:aa:bb:01).`);
+ const seenM={};for(const[n,m]of macs){const k=normMac(m);if(k&&seenM[k])macErr.push(`${n} and ${seenM[k]} have the same MAC.`);if(k)seenM[k]=n}
+ const dci={name:slug(S.corp)+'_dci',R:DR,fab:{fabric:{platform:'eos',mtu:+S.mtu,bfd:{interval:+bm[1],multiplier:+bm[2]}}},sites:sites.map(x=>({code:x.code,n:x.n,fabric:fabOf(x.code)}))};
+ // against the other fabrics on automation1
+ const mine=new Set(Object.values(H).map(v=>v.mgmt_ip).concat(fw.mgmt));
+ for(const f of REG)if(f.name!==slug(S.name))for(const x of f.switches||[])if(mine.has(x.mgmt))err.push(`${x.mgmt} is already ${x.name} in fabric ${f.title}.`);
+ for(const f of REG)if(f.name!==slug(S.name)&&f.platform==='eos'&&f.design&&f.design.site===S.site&&f.design.corp===S.corp)warn.push(`${f.title} is already site ${S.site} of ${S.corp}.`);
+ return{err,warn,macErr,d,dc,pos,N,sites,L,H,fab,fw,routers,asn,edge,dci}}
+
+// ---------- YAML (the subset these files use) ----------
+function ys(v){if(typeof v==='number'||typeof v==='boolean')return String(v);const s=String(v);return /^[A-Za-z0-9_./-]+$/.test(s)&&!/^(\d[\d.]*|true|false|yes|no|on|off|null|~)$/i.test(s)||/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(s)?s:JSON.stringify(s)}
+function yaml(o,ind=''){const out=[];
+ for(const[k,v]of Object.entries(o)){
+  if(Array.isArray(v)&&!v.length)out.push(`${ind}${k}: []`);
+  else if(Array.isArray(v)){out.push(`${ind}${k}:`);for(const it of v){if(it&&typeof it==='object'){const ls=yaml(it,ind+'    ').split('\n');out.push(ind+'  - '+ls[0].slice(ind.length+4),...ls.slice(1))}else out.push(`${ind}  - ${ys(it)}`)}}
+  else if(v&&typeof v==='object'){out.push(`${ind}${k}:`,yaml(v,ind+'  '))}
+  else out.push(`${ind}${k}: ${ys(v)}`)}
+ return out.join('\n')}
+function files(m){
+ const g=slug('fabric_'+S.name),o={},by=r=>Object.entries(m.H).filter(([,v])=>v.role===r);
+ const grp=(suf,r)=>[`        ${g}_${suf}:`,'          hosts:',...by(r).flatMap(([n,v])=>[`            ${n}:`,`              ansible_host: ${v.mgmt_ip}`,...macLine(n)])];
+ o['inventory.yaml']=['# Arista fabric '+S.name+' - generated by the Arista fabric designer','all:','  children:',`    ${g}:`,'      children:',...grp('spines','spine'),...grp('leaves','leaf'),...grp('gateways','gateway')].join('\n')+'\n';
+ o[`group_vars/${g}/fabric.yaml`]=`# Arista fabric ${S.name} (${S.corp} site ${m.dc}) - generated by the Arista fabric designer\n`+yaml(m.fab)+'\n';
+ for(const[n,v]of Object.entries(m.H))o[`host_vars/${n}.yaml`]=`# ${n} - generated by the Arista fabric designer\n`+yaml(v)+'\n';
+ o['design.json']=JSON.stringify(S,null,1)+'\n';
+ return o}
+
+function efiles(m){
+ const e=m.edge,g='edge_'+e.name,o={},H=m.H;
+ const hosts=(suf,list)=>[`        ${g}_${suf}:`,'          hosts:',...list.flatMap(([n,ip])=>[`            ${n}:`,`              ansible_host: ${ip}`])];
+ o['inventory.yaml']=[`# Edge ${S.corp} ${m.dc} - generated by the Arista fabric designer`,'all:','  children:',`    ${g}:`,'      children:',
+  ...hosts('borders',[[e.leaf2,H[e.leaf2].mgmt_ip]]),...hosts('firewalls',[[e.fwn,m.fw.mgmt]]),
+  ...hosts('tenant_leaves',Object.keys(e.EH).map(n=>[n,H[n].mgmt_ip]))].join('\n')+'\n';
+ o[`group_vars/${g}/edge.yaml`]=`# Edge ${S.corp} ${m.dc} - generated by the Arista fabric designer\n`+yaml({edge:{name:`${S.corp} ${m.dc} edge`,fabric:slug(S.name),platform:'eos',site:m.dc,test_ip:e.E.test,role:'primary',prefixlen:30,mask:'255.255.255.252'}})+'\n';
+ o[`host_vars/${e.fwn}.yaml`]=`# ${e.fwn} - generated by the Arista fabric designer (the password comes from the vault)\n`+yaml(e.FWH)+'\n';
+ for(const[n,v]of Object.entries(e.EH))o[`host_vars/${n}.yaml`]=`# ${n} in the edge - generated by the Arista fabric designer\n`+yaml(v)+'\n';
+ o['design.json']=JSON.stringify({name:`${S.corp} ${m.dc} edge`,fabric:slug(S.name),platform:'eos',border:e.leaf2,bport:'Ethernet4',fw:e.fwn,mgmt:m.fw.mgmt,
+  pool:`172.30.${m.d}.0/24`,fw_asn:m.asn('fw'),omode:e.E.omode,oip:e.E.oip},null,1)+'\n';
+ return o}
+
+function dfiles(m){
+ const x=m.dci,g='dci_'+x.name,o={};
+ o['inventory.yaml']=[`# DCI ${S.corp} - generated by the Arista fabric designer`,'all:','  children:',`    ${g}:`,'      children:',`        ${g}_routers:`,'          hosts:',
+  ...Object.entries(x.R).flatMap(([n,v])=>[`            ${n}:`,`              ansible_host: ${v.mgmt_ip}`,...macLine(n)])].join('\n')+'\n';
+ o[`group_vars/${g}/dci.yaml`]=`# DCI ${S.corp} - generated by the Arista fabric designer\n`+yaml({dci:{name:`${S.corp} DCI`,platform:'eos',corp:S.corp,asn:+S.dciAsn,sites:x.sites.map(s=>s.fabric)},...x.fab})+'\n';
+ for(const[n,v]of Object.entries(x.R))o[`host_vars/${n}.yaml`]=`# ${n} - generated by the Arista fabric designer\n`+yaml(v)+'\n';
+ o['design.json']=JSON.stringify({name:`${S.corp} DCI`,platform:'eos',kind:'multisite',corp:S.corp,sites:x.sites.map(s=>s.fabric),site_codes:x.sites.map(s=>s.code),
+  routers:Object.keys(x.R),mgmt:Object.values(x.R).map(v=>v.mgmt_ip).join(', '),asn:+S.dciAsn,pool:S.dciPool},null,1)+'\n';
+ return o}
+
+// ---------- MACs for zero-touch provisioning ----------
+const normMac=m=>{const h=String(m||'').toLowerCase().replace(/[^0-9a-f]/g,'');return h.length===12?h.match(/../g).join(':'):null};
+const macLine=n=>{const m=normMac((S.macs||{})[n]);return m?[`              mac: "${m}"`]:[]};
+const macCell=n=>`<input data-mac="${esc(n)}" value="${esc((S.macs||{})[n]||'')}" placeholder="50:00:00:aa:bb:01" aria-label="${esc(n)} Management1 MAC" style="min-height:32px;padding:3px 6px;font-size:13px;width:150px">`;
+
+async function ztpNote(){
+ if(!API||!M||M.err.length)return;
+ try{const r=await fetch('/api/ztp/status',{cache:'no-store'});if(!r.ok)return;const j=await r.json();
+  const mine=new Set([...Object.values(M.H).map(v=>v.mgmt_ip),...Object.values(M.dci.R).map(v=>v.mgmt_ip)]);
+  const ready=j.ready.filter(x=>mine.has(x.ip)),got=j.served.filter(x=>mine.has(x.ip)&&/^served/.test(x.what));
+  $('ztpnote').innerHTML=ready.length?`ZTP: first-boot configs ready for ${ready.map(x=>esc(x.hostname)).join(', ')}.`+(got.length?` Last fetched: ${got.slice(0,4).map(x=>esc(x.what.replace('served ',''))+' '+new Date(x.t).toLocaleTimeString()).join(', ')}.`:' None fetched yet.'):''}
+ catch(e){}
+}
+
+// ---------- page ----------
+function fill(){
+ const sites=parseSites(S.sites);
+ $('site').innerHTML=sites.map(s=>`<option${s.code===S.site?' selected':''}>${esc(s.code)}</option>`).join('');
+ document.querySelectorAll('#f [data-k]').forEach(e=>{if(e.tagName!=='SELECT')e.value=S[e.dataset.k]});
+ S.edge=Object.assign(def().edge,S.edge||{});if(!S.pairs)S.pairs=[];
+ document.querySelectorAll('#ef [data-e]').forEach(e=>e.value=S.edge[e.dataset.e]??'');
+ document.querySelectorAll('#df [data-d]').forEach(e=>e.value=S[e.dataset.d]??'');
+ fillPolicy();
+ $('tentab').innerHTML='<thead><tr><th>VRF</th><th>VNI</th><th>VLAN</th><th>FW tag</th><th>Leaf</th><th>Port</th><th>Host</th><th></th></tr></thead><tbody>'+S.tenants.map((t,i)=>
+  `<tr><td><input data-t="${i}" data-f="name" value="${esc(t.name)}" aria-label="VRF"></td><td><input data-t="${i}" data-f="vni" type="number" value="${esc(t.vni)}" aria-label="VNI"></td><td><input data-t="${i}" data-f="vlan" type="number" value="${esc(t.vlan)}" aria-label="VLAN"></td><td><input data-t="${i}" data-f="tag" type="number" value="${esc(t.tag)}" aria-label="Firewall tag"></td>`+
+  `<td><select data-t="${i}" data-f="leaf" aria-label="Leaf"><option value="1"${+t.leaf===1?' selected':''}>01</option><option value="2"${+t.leaf===2?' selected':''}>02</option></select></td><td><input data-t="${i}" data-f="port" value="${esc(t.port)}" aria-label="Port"></td><td><input data-t="${i}" data-f="host" value="${esc(t.host)}" aria-label="Host"></td>`+
+  `<td><button type="button" class="btn small" data-del="${i}" aria-label="Remove ${esc(t.name)}">x</button></td></tr>`).join('')+'</tbody>'}
+function fillPolicy(){
+ const T=S.tenants,has=(a,b)=>S.pairs.includes(a+'|'+b)||S.pairs.includes(b+'|'+a);
+ $('poltab').innerHTML=`<thead><tr><th>Tenant</th><th>Internet</th>${T.map(t=>`<th>${esc(t.name)}</th>`).join('')}</tr></thead><tbody>`+T.map((t,i)=>
+  `<tr><td><b>${esc(t.name)}</b></td><td><input type="checkbox" style="width:auto;min-height:0" data-inet="${i}"${t.internet!==false?' checked':''} aria-label="${esc(t.name)} to the internet"></td>`+
+  T.map((o,j)=>j===i?'<td class="note">-</td>':`<td><input type="checkbox" style="width:auto;min-height:0" data-pair="${esc(t.name)}|${esc(o.name)}"${has(t.name,o.name)?' checked':''} aria-label="${esc(t.name)} and ${esc(o.name)} may talk"></td>`).join('')+'</tr>').join('')+'</tbody>'}
+const table=(id,head,rows)=>{$(id).innerHTML=`<thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody>`};
+let PREVT=0;
+function render(){
+ fillPolicy();
+ M=model();
+ const iss=[...M.err.map(t=>['err',t]),...(M.macErr||[]).map(t=>['err',t]),...M.warn.map(t=>['warn',t])];
+ if(!iss.length)iss.push(['ok',`${S.corp} ${M.dc}: 6 switches, ${M.L.length} links, ${S.tenants.length} tenants. DCI position ${M.pos+1} of ${M.N}.`]);
+ $('issues').innerHTML=iss.map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join('');
+ $('dirname').textContent=$('dirname1').textContent=slug(S.name);
+ if(M.err.length){['devtab','cabtab','bgptab','nettab'].forEach(i=>$(i).innerHTML='');$('filesout').textContent=$('efilesout').textContent=$('asacfg').textContent=$('dfilesout').textContent=$('dcfg').textContent='';['dcitab','dlinktab'].forEach(i=>$(i).innerHTML='');$('cfg').textContent='';updDeploy();return}
+ const H=M.H;
+ table('devtab',['Switch','Role','Management','Loopback0','VTEP','BGP AS','MAC (for ZTP)'],[...Object.entries(H).map(([n,v])=>[esc(n),v.role,v.mgmt_ip,v.loopback0.split('/')[0],(v.loopback1||'').split('/')[0]+(v.role==='gateway'?' <span class="tag">shared</span>':''),v.bgp_asn,macCell(n)]),
+  [esc(M.fw.name),'firewall (edge page)',M.fw.mgmt,'','',M.asn('fw'),'']]);
+ table('cabtab',['Switch','Port','Peer','Peer port','Addresses'],M.L.map(l=>[esc(l.a),'Ethernet'+l.ap,esc(l.b),'Ethernet'+l.bp,`${l.aip} / ${l.bip}`+(l.kind==='dci'?' <span class="tag">DCI</span>':'')]).concat(
+  [[esc(M.dc+'-LEAF-02'),'Ethernet4',esc(M.fw.name),'GigabitEthernet0/1',H[M.dc+'-LEAF-02'].firewall.links.map(f=>f.vlan).join(', ')+' <span class="tag">802.1Q</span>']],
+  S.tenants.map(t=>[esc(`${M.dc}-LEAF-0${t.leaf}`),esc(t.port),esc(`${M.dc}-${t.host}`),'',`VLAN ${t.vlan}`])));
+ const gw=H[M.dc+'-GW-01'];
+ table('bgptab',['Session','From','To','Address family'],[
+  ['Underlay eBGP + BFD','every spine link, gateway interlink, DCI links','link address /31','IPv4 (loopbacks)'],
+  ['EVPN','leaves and gateways','spine loopbacks (route servers, next hop unchanged)','EVPN, local domain'],
+  ['EVPN between sites','gateways',gw.evpn_peers.filter(p=>p.group==='REMOTE-GW').map(p=>esc(p.name)).join(', ')||'(no other sites)','EVPN, remote domain; Type-5 re-originated'],
+  ['Firewall','LEAF-02, one per tenant VRF',esc(M.fw.name)+' AS '+M.asn('fw'),'IPv4 in each VRF']]);
+ table('nettab',['VRF','L3 VNI','VLAN','Subnet','Gateway','Host','Firewall link (leaf / FW)'],S.tenants.map((t,i)=>[esc(t.name),t.vni,t.vlan,`10.10${M.d}.${i+1}.0/24`,`10.10${M.d}.${i+1}.1`,esc(`${M.dc}-${t.host} (.11) on LEAF-0${t.leaf} ${t.port}`),`${M.dc}-LEAF-02 Ethernet4.${t.tag}: 172.30.${M.d}.${4*i+1} / .${4*i+2}`]));
+ const fm=files(M);
+ $('filesout').textContent=Object.entries(fm).filter(([k])=>k!=='design.json').map(([k,v])=>`# fabrics/${slug(S.name)}/${k}\n${v}`).join('\n');
+ const sel=$('sel'),cur=sel.value;sel.innerHTML=Object.keys(H).map(n=>`<option${n===cur?' selected':''}>${esc(n)}</option>`).join('');
+ const lim=$('lim'),lc=lim.value;lim.innerHTML='<option value="">All six switches</option>'+Object.keys(H).map(n=>`<option${n===lc?' selected':''}>${esc(n)}</option>`).join('');
+ {const x=M.dci;$('ddirname').textContent=x.name;
+  table('dcitab',['Router','Management','Loopback0','BGP AS','Links','MAC (for ZTP)'],Object.entries(x.R).map(([n,v])=>[esc(n),v.mgmt_ip,v.loopback0.split('/')[0],v.bgp_asn,v.p2p_links.length,macCell(n)]));
+  table('dlinktab',['Router','Port','Gateway','Gateway port','Addresses (router / gateway)','Gateway AS'],Object.entries(x.R).flatMap(([n,v])=>v.p2p_links.map(l=>[esc(n),l.port,esc(l.peer),l.peer_port,`${l.ip.split('/')[0]} / ${l.peer_ip}`,l.peer_asn])));
+  const ds=$('dsel'),dc2=ds.value;ds.innerHTML=Object.keys(x.R).map(n=>`<option${n===dc2?' selected':''}>${esc(n)}</option>`).join('');
+  $('dfilesout').textContent=Object.entries(dfiles(M)).filter(([k])=>k!=='design.json').map(([k,v])=>`# dci/${x.name}/${k}\n${v}`).join('\n');}
+ $('e_leaf').textContent=M.edge.leaf2;$('edirname').textContent=M.edge.name;
+ document.querySelectorAll('.ostatic').forEach(e=>e.hidden=S.edge.omode!=='static');
+ $('efilesout').textContent=Object.entries(efiles(M)).filter(([k])=>k!=='design.json').map(([k,v])=>`# edge/${M.edge.name}/${k}\n${v}`).join('\n');
+ clearTimeout(PREVT);PREVT=setTimeout(preview,250);
+ updDeploy();
+}
+async function render2x(fab,host){const r=await fetch('/api/eos/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({template:'eos_fabric',fabric:fab,host})});return r.ok?(await r.json()).config:await errText(r)}
+async function render2(tpl,host){const r=await fetch('/api/eos/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({template:tpl,fabric:M.fab,host})});return r.ok?(await r.json()).config:await errText(r)}
+async function preview(){
+ if(M&&!M.err.length&&API){try{const r=$('dsel').value;if(r)$('dcfg').textContent=await render2x(M.dci.fab,M.dci.R[r])}catch(e){}}
+ if(M&&!M.err.length&&API){try{$('asacfg').textContent=await render2('eos_edge_asa',{...M.edge.FWH,inventory_hostname:M.edge.fwn})}catch(e){$('asacfg').textContent='Lost the connection to automation1: '+e.message}}
+ else if(!API)$('asacfg').textContent='The preview is rendered on automation1.';
+ if(!M||M.err.length)return;const n=$('sel').value;if(!API){$('cfg').textContent='The preview is rendered on automation1. Open this page at http://<automation1>:8000/eos.html.';return}
+ try{const r=await fetch('/api/eos/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fabric:M.fab,host:M.H[n]})});
+  $('cfg').textContent=r.ok?(await r.json()).config:await errText(r)}catch(e){$('cfg').textContent='Lost the connection to automation1: '+e.message}}
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.mac!==undefined){S.macs=S.macs||{};S.macs[t.dataset.mac]=t.value.trim();SAVED=DSAVED=false}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.mac!==undefined){const m=normMac(t.value);if(m)S.macs[t.dataset.mac]=m;render();ztpNote()}});
+$('f').addEventListener('input',e=>{
+ const t=e.target;if(t.dataset.t!==undefined){const x=S.tenants[+t.dataset.t];x[t.dataset.f]=t.type==='number'||t.dataset.f==='leaf'?+t.value:t.value}
+ else if(t.dataset.k){S[t.dataset.k]=t.type==='number'?+t.value:t.value;if(t.dataset.k==='sites'){const s=parseSites(S.sites);if(!s.some(x=>x.code===S.site)&&s[0])S.site=s[0].code;const v=t.value;fill();t.value=v}}
+ SAVED=false;render()});
+$('f').addEventListener('change',e=>{if(e.target.id==='site'){S.site=e.target.value;if(/-[A-Z0-9]+$/.test(S.name)||!S.name)S.name=`${S.corp}-${S.site}`;fill();SAVED=false;render()}});
+$('ef').addEventListener('input',e=>{const t=e.target;if(t.dataset.e){S.edge[t.dataset.e]=t.value;SAVED=ESAVED=false;render()}});
+$('ef').addEventListener('change',e=>{const t=e.target;if(t.dataset.e){S.edge[t.dataset.e]=t.value;SAVED=ESAVED=false;render()}});
+$('poltab').addEventListener('change',e=>{const t=e.target;
+ if(t.dataset.inet!==undefined)S.tenants[+t.dataset.inet].internet=t.checked;
+ if(t.dataset.pair){const[a,b]=t.dataset.pair.split('|');S.pairs=S.pairs.filter(p=>p!==a+'|'+b&&p!==b+'|'+a);if(t.checked)S.pairs.push(a+'|'+b)}
+ SAVED=ESAVED=false;fillPolicy();render()});
+$('f').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b){S.tenants.splice(+b.dataset.del,1);fill();SAVED=false;render()}});
+$('addten').addEventListener('click',()=>{const n=S.tenants.length+1,L=String.fromCharCode(64+Math.min(n,26)),max=k=>Math.max(0,...S.tenants.map(t=>+t[k]))+1;
+ S.tenants.push({name:'TENANT-'+L,vni:max('vni'),vlan:max('vlan'),tag:max('tag'),leaf:1,port:'Ethernet'+(Math.max(4,...S.tenants.filter(t=>+t.leaf===1).map(t=>+String(t.port).replace(/\D/g,'')))+1),host:'PC-'+L});fill();SAVED=false;render()});
+$('sel').addEventListener('change',preview);$('dsel').addEventListener('change',preview);
+$('df').addEventListener('input',e=>{const t=e.target;if(t.dataset.d){S[t.dataset.d]=t.type==='number'?+t.value:t.value;SAVED=DSAVED=false;render()}});
+
+// ---------- automation1 ----------
+const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
+async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
+const exists=()=>REG.some(f=>f.name===slug(S.name));
+function updDeploy(){
+ if(!API)return;
+ {const ok=M&&!M.err.length&&!(M.macErr||[]).length,fabOk=REG.some(f=>f.name===slug(S.name)&&f.has_credentials);
+  $('dsave').disabled=!ok||RUN||!fabOk;$('ddry').disabled=$('drun').disabled=!DSAVED||RUN||!ok;$('dcommit').disabled=RUN;
+  if(!fabOk)status('dsavemsg','Save this site\'s fabric first: the DCI uses its switch login.');
+  else if(/^Save this site/.test($('dsavemsg').textContent))status('dsavemsg','');
+  if(!DSAVED)status('drunmsg',ok?'Save DCI first: the playbooks run from the saved files.':'Fix the errors in Checks first.');
+  else if(/^(Save DCI first|Fix the errors)/.test($('drunmsg').textContent))status('drunmsg','');}
+ {const ok=M&&!M.err.length&&!(M.macErr||[]).length,fabOk=REG.some(f=>f.name===slug(S.name)&&f.has_credentials);
+  $('esave').disabled=!ok||RUN||!fabOk;$('edry').disabled=$('erun').disabled=!ESAVED||RUN||!ok;$('ecommit').disabled=RUN;
+  if(!fabOk)status('esavemsg','Save the fabric first (step 1 under Save and deploy): the edge uses its switch login.');
+  else if(/^Save the fabric first/.test($('esavemsg').textContent))status('esavemsg','');
+  if(!ESAVED)status('erunmsg',ok?'Save edge first: the playbooks run from the saved files.':'Fix the errors in Checks first.');
+  else if(/^(Save edge first|Fix the errors)/.test($('erunmsg').textContent))status('erunmsg','');}const ok=M&&!M.err.length&&!(M.macErr||[]).length,isNew=!REG.some(f=>f.name===slug(S.name)&&f.has_credentials);
+ $('loginwrap').hidden=!isNew;
+ $('save').disabled=!ok||RUN||(isNew&&!$('login').value);$('dry').disabled=$('run').disabled=!SAVED||RUN||!ok;$('commitbtn').disabled=RUN;
+ if(!SAVED)status('runmsg',ok?'Save first: the playbooks run from the saved files.':'Fix the errors in Checks first.');
+ else if(/^(Save first|Fix the errors)/.test($('runmsg').textContent))status('runmsg','');
+}
+async function loadReg(){
+ const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();REG=j.fabrics||[];EDGES=j.edges||[];DCIS=j.dcis||[];
+ $('fabsel').innerHTML='<option value="">(new fabric)</option>'+REG.filter(f=>f.platform==='eos'&&f.design).map(f=>`<option value="${esc(f.name)}">${esc(f.title)}</option>`).join('');
+}
+async function load(){
+ try{await loadReg();API=true;
+  try{const t=await fetch('/api/tests/plans',{cache:'no-store'});if(t.ok){const j=await t.json();TESTPLANS=(Array.isArray(j)?j:j.plans||[]).map(p=>typeof p==='string'?{name:p,title:p}:p)}}catch(e){}
+ }catch(e){REG=[];API=false}
+ const opts=[...TESTPLANS.map(p=>[`tests:${p.name}`,`Test plan ${p.title||p.name}`]),...REG.filter(f=>f.platform==='eos'&&f.has_credentials).map(f=>[f.name,`Arista fabric ${f.title}`])];
+ // The test centre may run on its own port (8001): then offer the SARISTA plan by name
+ if(!opts.length)opts.push(['tests:sarista','Test plan sarista']);
+ $('login').innerHTML=opts.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');
+ $('apiui').hidden=$('edgeui').hidden=$('dciui').hidden=!API;
+ $('apinote').textContent=API?'Save writes the fabric on automation1, Commit puts it in Git, and the playbooks configure the switches over eAPI.':'Saving and deploying need automation1. Open this page at http://<automation1>:8000/eos.html.';
+ const want=new URLSearchParams(location.search).get('fabric'),f=REG.find(x=>x.name===want&&x.design);
+ if(!S){S=f?Object.assign(def(),f.design):def();SAVED=!!f;ESAVED=!!f&&EDGES.some(x=>x.name===slug(S.name)+'_edge');DSAVED=!!f&&DCIS.some(x=>x.name===slug(S.corp)+'_dci');if(f){status('openmsg',`Opened ${f.title}.`,'good');$('fabsel').value=f.name}}
+ fill();render();ztpNote();
+}
+$('fabopen').addEventListener('click',()=>{
+ const f=REG.find(x=>x.name===$('fabsel').value);
+ if(!f){S=def();SAVED=false;fill();render();status('openmsg','New fabric.','good');return}
+ S=Object.assign(def(),f.design);SAVED=true;ESAVED=EDGES.some(x=>x.name===slug(S.name)+'_edge');DSAVED=DCIS.some(x=>x.name===slug(S.corp)+'_dci');fill();render();status('openmsg',`Opened ${f.title}.`,'good');
+});
+$('login').addEventListener('change',updDeploy);
+$('save').addEventListener('click',async()=>{
+ if(!M||M.err.length)return;const fm=files(M),name=slug(S.name),isNew=!REG.some(f=>f.name===name&&f.has_credentials);
+ status('savemsg','Saving...');
+ try{
+  const body={files:fm};if(isNew)body.copy_from=$('login').value;
+  const r=await fetch(`/api/fabrics/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){status('savemsg',await errText(r),'bad');return}
+  const j=await r.json();SAVED=true;
+  status('savemsg',`Saved ${j.saved.length} files${j.created.length?'; created '+j.created.map(x=>x.split('/').pop()).join(', '):''}${j.missing.length?'. No switch login yet: copy connection.yaml and vault.yaml into group_vars/'+slug('fabric_'+S.name)+'/':''}. Commit them in step 2.`,j.missing.length?'bad':'good');
+  if(!$('cmsg').value)$('cmsg').value=`${S.corp} ${M.dc}: Arista fabric ${S.name}`;
+  await loadReg();
+ }catch(e){status('savemsg','Lost the connection to automation1: '+e.message,'bad')}
+ updDeploy();
+});
+$('commitbtn').addEventListener('click',async()=>{
+ const msg=$('cmsg').value.trim();if(!msg){status('commitmsg','Write a commit message first','bad');return}
+ status('commitmsg','Committing...');
+ try{
+  const r=await fetch(`/api/fabrics/${slug(S.name)}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push:$('cpush').checked})});
+  if(!r.ok){status('commitmsg',await errText(r),'bad');return}
+  const j=await r.json();
+  status('commitmsg',`Committed ${j.commit}`+($('cpush').checked?(j.pushed?' and pushed to GitHub':`, but the push failed: ${j.push_error||'unknown error'}`):''),j.pushed===false&&$('cpush').checked?'bad':'good');
+ }catch(e){status('commitmsg','Lost the connection to automation1: '+e.message,'bad')}
+});
+async function run(check){
+ if(RUN)return;const pb=$('pbk').value,lim=$('lim').value,out=$('out');
+ RUN=true;updDeploy();$('confirm').hidden=true;out.textContent='';status('runmsg',`${check?'Dry run':'Running'}: ${pb}${lim?' on '+lim:''}...`);
+ try{
+  const r=await fetch(`/api/fabrics/${slug(S.name)}/run/${pb}?check=${check}${lim?'&limit='+encodeURIComponent(lim):''}`,{method:'POST'});
+  if(!r.ok){status('runmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('runmsg',code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`,code==='0'?'good':'bad');
+ }catch(e){status('runmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('dry').addEventListener('click',()=>run(true));
+$('run').addEventListener('click',()=>{
+ if(['eos_validate','eos_day0'].includes($('pbk').value)){run(false).then(ztpNote);return}   // neither changes a switch
+ const lim=$('lim').value;
+ $('confirmtext').innerHTML=`Deploy the fabric config to <b>${lim?esc(lim):'all six '+esc(M.dc)+' switches'}</b>? This changes the switches. Run a dry run first if you haven't.`;
+ $('confirm').hidden=false;
+});
+$('confirmyes').addEventListener('click',()=>run(false));
+$('confirmno').addEventListener('click',()=>$('confirm').hidden=true);
+// ---------- the edge: save, commit, run ----------
+$('esave').addEventListener('click',async()=>{
+ if(!M||M.err.length)return;const fm=efiles(M),name=M.edge.name;status('esavemsg','Saving...');
+ try{
+  const r=await fetch(`/api/edge/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:fm,copy_from:slug(S.name)})});
+  if(!r.ok){status('esavemsg',await errText(r),'bad');return}
+  const j=await r.json();ESAVED=true;
+  status('esavemsg',`Saved ${j.saved.length} files to edge/${name}${j.created.length?'; copied the switch login from the fabric':''}. Commit them below.`,'good');
+  if(!$('ecmsg').value)$('ecmsg').value=`${S.corp} ${M.dc}: edge (${M.edge.fwn} and internet)`;
+  await loadReg();
+ }catch(e){status('esavemsg','Lost the connection to automation1: '+e.message,'bad')}
+ updDeploy();
+});
+$('ecommit').addEventListener('click',async()=>{
+ const msg=$('ecmsg').value.trim();if(!msg){status('ecommitmsg','Write a commit message first','bad');return}
+ status('ecommitmsg','Committing...');
+ try{const r=await fetch(`/api/edge/${M.edge.name}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push:false})});
+  if(!r.ok){status('ecommitmsg',await errText(r),'bad');return}
+  status('ecommitmsg',`Committed ${(await r.json()).commit}`,'good')}catch(e){status('ecommitmsg','Lost the connection to automation1: '+e.message,'bad')}
+});
+async function erun(check){
+ if(RUN)return;const pb=$('epbk').value,out=$('eout');
+ RUN=true;updDeploy();$('econfirm').hidden=true;out.textContent='';status('erunmsg',`${check?'Dry run':'Running'}: ${pb}...`);
+ try{
+  const r=await fetch(`/api/edge/${M.edge.name}/run/${pb}?check=${check}`,{method:'POST'});
+  if(!r.ok){status('erunmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('erunmsg',code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`,code==='0'?'good':'bad');
+ }catch(e){status('erunmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('edry').addEventListener('click',()=>erun(true));
+$('erun').addEventListener('click',()=>{
+ if($('epbk').value==='eos_edge_validate'){erun(false);return}
+ $('econfirmtext').innerHTML=`Deploy the firewall config to <b>${esc(M.edge.fwn)}</b>? This changes the firewall. Run a dry run first if you haven't.`;
+ $('econfirm').hidden=false});
+$('econfirmyes').addEventListener('click',()=>erun(false));
+$('econfirmno').addEventListener('click',()=>$('econfirm').hidden=true);
+// ---------- the DCI routers: save, commit, run ----------
+$('dsave').addEventListener('click',async()=>{
+ if(!M||M.err.length)return;const fm=dfiles(M),name=M.dci.name;status('dsavemsg','Saving...');
+ try{
+  const r=await fetch(`/api/dci/${name}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:fm,copy_from:slug(S.name)})});
+  if(!r.ok){status('dsavemsg',await errText(r),'bad');return}
+  const j=await r.json();DSAVED=true;
+  status('dsavemsg',`Saved ${j.saved.length} files to dci/${name}${j.created.length?'; copied the switch login from '+S.name:''}. Commit them below.`,'good');
+  if(!$('dcmsg').value)$('dcmsg').value=`${S.corp}: DCI routers ${M.routers.join(' and ')}`;
+  await loadReg();
+ }catch(e){status('dsavemsg','Lost the connection to automation1: '+e.message,'bad')}
+ updDeploy();
+});
+$('dcommit').addEventListener('click',async()=>{
+ const msg=$('dcmsg').value.trim();if(!msg){status('dcommitmsg','Write a commit message first','bad');return}
+ status('dcommitmsg','Committing...');
+ try{const r=await fetch(`/api/dci/${M.dci.name}/commit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,push:false})});
+  if(!r.ok){status('dcommitmsg',await errText(r),'bad');return}
+  status('dcommitmsg',`Committed ${(await r.json()).commit}`,'good')}catch(e){status('dcommitmsg','Lost the connection to automation1: '+e.message,'bad')}
+});
+async function drun(check){
+ if(RUN)return;const pb=$('dpbk').value,out=$('dout');
+ RUN=true;updDeploy();$('dconfirm').hidden=true;out.textContent='';status('drunmsg',`${check?'Dry run':'Running'}: ${pb}...`);
+ try{
+  const r=await fetch(`/api/dci/${M.dci.name}/run/${pb}?check=${check}`,{method:'POST'});
+  if(!r.ok){status('drunmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;out.textContent+=dec.decode(value,{stream:true});out.scrollTop=out.scrollHeight}
+  const code=(out.textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  status('drunmsg',code==='0'?'Finished OK':`Finished with errors (exit code ${code??'?'})`,code==='0'?'good':'bad');
+ }catch(e){status('drunmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;updDeploy()}
+}
+$('ddry').addEventListener('click',()=>drun(true));
+$('drun').addEventListener('click',()=>{
+ if(['eos_dci_validate','eos_day0'].includes($('dpbk').value)){drun(false).then(ztpNote);return}
+ $('dconfirmtext').innerHTML=`Deploy the DCI config to <b>${M.routers.map(esc).join('</b> and <b>')}</b>? This changes the routers every site's gateways use. Run a dry run first if you haven't.`;
+ $('dconfirm').hidden=false});
+$('dconfirmyes').addEventListener('click',()=>drun(false));
+$('dconfirmno').addEventListener('click',()=>$('dconfirm').hidden=true);
+load();
+</script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
+</body>
+</html>

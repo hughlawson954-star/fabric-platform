@@ -42,6 +42,21 @@ def _cmd(check: dict) -> tuple[str, str]:
         return "show bgp summary", "text"
     if t == "asa_track":
         return f"show track {p.get('track', 10)}", "text"
+    # Cisco NX-OS (json from NX-API or "| json" over SSH, as the connection gives it)
+    if t == "nx_ospf":
+        return "show ip ospf neighbors", "json"
+    if t == "nx_bgp":
+        return "show bgp ipv4 unicast summary", "json"
+    if t == "nx_evpn":
+        return "show bgp l2vpn evpn summary", "json"
+    if t == "nx_bgp_vrf":
+        return f"show bgp vrf {p['vrf']} ipv4 unicast summary", "json"
+    if t == "nx_nve":
+        return "show nve peers", "json"
+    if t == "nx_route":
+        return f"show ip route {p['prefix']} vrf {p['vrf']}", "json"
+    if t == "nx_ping":
+        return f"ping {p['target']} vrf {p['vrf']} source {p['source']} count {p.get('repeat', 5)}", "text"
     raise ValueError(f"unknown check type {t}")
 
 
@@ -86,6 +101,18 @@ def _bfd(out) -> dict:
                 states = [str(s).lower() for s in _walk(n, "status")]
                 peers[ip] = "up" if states and all(s == "up" for s in states) else (states[0] if states else "?")
     return peers
+
+
+def _rows(o, key) -> list:
+    """NX-OS json: every ROW_<x> entry under `key`, anywhere (one row comes as a dict, many as a list)."""
+    out = []
+    for v in _walk(o, key):
+        out += v if isinstance(v, list) else [v]
+    return [r for r in out if isinstance(r, dict)]
+
+
+def _nx_peers(out) -> dict:
+    return {r.get("neighborid"): str(r.get("state", "?")) for r in _rows(out, "ROW_neighbor") if r.get("neighborid")}
 
 
 def _expect_up(found: dict, want: list, ok_word: str, ignore: list) -> tuple[bool, str, str]:
@@ -152,6 +179,28 @@ def _score(check: dict, out) -> tuple[str, str, str]:
         state = m.group(1) if m else "?"
         ok, actual = state.lower() == e.get("state", "up").lower(), f"Reachability is {state}"
         detail = "" if ok else f"expected {e.get('state', 'Up')}"
+    elif t == "nx_ospf":
+        found = {}
+        for r in _rows(out, "ROW_nbr"):
+            st = "FULL" if str(r.get("state", "")).upper().startswith("FULL") else str(r.get("state", "?"))
+            for k in ("addr", "rid"):
+                if r.get(k):
+                    found.setdefault(r[k], st)
+        ok, actual, detail = _expect_up(found, e["full"], "FULL", list(found))
+    elif t in ("nx_bgp", "nx_evpn", "nx_bgp_vrf"):
+        ok, actual, detail = _expect_up(_nx_peers(out), e["established"], "Established", e.get("ignore", []))
+    elif t == "nx_nve":
+        found = {r.get("peer-ip"): str(r.get("peer-state", "?")) for r in _rows(out, "ROW_nve_peers") if r.get("peer-ip")}
+        ok, actual, detail = _expect_up(found, e["up"], "Up", e.get("ignore", []))
+    elif t == "nx_route":
+        hops = sorted({str(r.get("ipnexthop")) for r in _rows(out, "ROW_path") if r.get("ipnexthop")})
+        if not _rows(out, "ROW_prefix"):
+            return "fail", "no route", f"{p['prefix']} is not in VRF {p['vrf']}"
+        want = e.get("via")
+        ok = not want or want in hops
+        actual, detail = "via " + (", ".join(hops) or "?"), "" if ok else f"expected via {want}"
+    elif t == "nx_ping":
+        return _score({**check, "type": "ping"}, out)
     else:
         raise ValueError(t)
     return ("pass" if ok else "fail"), actual, detail

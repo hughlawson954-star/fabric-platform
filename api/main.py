@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from api import monitor
+from api import monitor, snapshots, ztp
 from api.monitor import router as monitor_router, _hosts
 
 REPO = Path(__file__).resolve().parent.parent
@@ -33,8 +33,11 @@ ANSIBLE = NETAUTO_BIN / "ansible-playbook"
 # Playbooks the API may run. day0 needs no sudo: it writes only to /srv/tftp and
 # /srv/fabric-dhcp, which hugh owns (one-time setup), and checks every name, MAC and IP first.
 PLAYBOOKS = ["day0", "underlay", "overlay", "tcam", "tenant", "validate"]
-DCI_PLAYBOOKS = ["dci", "dci_validate"]
-EDGE_PLAYBOOKS = ["edge", "edge_validate"]
+# Arista EOS fabrics (platform: eos in fabric.yaml), from the Arista fabric designer, over eAPI
+EOS_PLAYBOOKS = ["eos_fabric", "eos_validate", "eos_day0"]
+TESTS = REPO / "tests"      # test centre plans; an EOS plan holds the EOS switch login
+DCI_PLAYBOOKS = ["dci", "dci_validate", "eos_dci", "eos_dci_validate", "eos_day0"]
+EDGE_PLAYBOOKS = ["edge", "edge_validate", "eos_edge", "eos_edge_validate"]
 
 # Files day0 writes outside the repo (see playbooks/day0.yaml)
 TFTP_DIR = Path(os.environ.get("FABRIC_TFTP_DIR", "/srv/tftp"))
@@ -129,10 +132,24 @@ def save_fabric(name: str, body: FabricFiles):
             raise HTTPException(400, f"{rel} is not valid: {e}")
     groups = [rel.split("/")[1] for rel in body.files if rel.startswith("group_vars/")]
     source = None
-    if body.copy_from:
+    login = []          # (source file, name to save it as)
+    if body.copy_from and body.copy_from.startswith("tests:"):
+        # The EOS login from a test centre plan: its eos connection.yaml and the vault beside it
+        plan = body.copy_from[6:]
+        if not NAME.match(plan):
+            raise HTTPException(400, "Bad test plan name")
+        conn = TESTS / plan / "group_vars" / "eos" / "connection.yaml"
+        vault = next((v for v in (TESTS / plan / "group_vars" / "all" / "vault.yaml",
+                                  TESTS / plan / "group_vars" / "eos" / "vault.yaml") if v.exists()), None)
+        if not conn.exists():
+            raise HTTPException(400, f"Test plan {plan} has no EOS login (group_vars/eos/connection.yaml)")
+        login = [(conn, "connection.yaml")] + ([(vault, "vault.yaml")] if vault else [])
+    elif body.copy_from:
         source = fabric_dir(body.copy_from)
         if source == d or not list(source.glob("group_vars/*/connection.yaml")):
             raise HTTPException(400, f"Cannot copy credentials from {body.copy_from}")
+        src = next(source.glob("group_vars/*/connection.yaml")).parent
+        login = [(src / f, f) for f in ("connection.yaml", "vault.yaml") if (src / f).exists()]
     for rel, text in body.files.items():
         path = d / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,12 +158,10 @@ def save_fabric(name: str, body: FabricFiles):
     if groups:
         # A new fabric needs credentials and an endpoints file before its playbooks can run
         g = d / "group_vars" / groups[0]
-        if source:
-            src = next(source.glob("group_vars/*/connection.yaml")).parent
-            for f in ("connection.yaml", "vault.yaml"):
-                if (src / f).exists() and not (g / f).exists():
-                    (g / f).write_bytes((src / f).read_bytes())
-                    created.append(f"group_vars/{groups[0]}/{f}")
+        for src_file, f in login:
+            if not (g / f).exists():
+                (g / f).write_bytes(src_file.read_bytes())
+                created.append(f"group_vars/{groups[0]}/{f}")
         if not (g / "endpoints.yaml").exists():
             (g / "endpoints.yaml").write_text("# Host ports: switch name -> list of {port, vlan, description}\nendpoints: {}\n")
             created.append(f"group_vars/{groups[0]}/endpoints.yaml")
@@ -187,6 +202,7 @@ def registry():
                 design = None
         fabrics.append({
             "name": d.name, "title": (fab.get("fabric") or {}).get("name") or d.name,
+            "platform": (fab.get("fabric") or {}).get("platform") or "nxos",
             "underlay": (fab.get("fabric") or {}).get("underlay"),
             "bgp_asn": (fab.get("fabric") or {}).get("bgp_asn"),
             "vrfs": fab.get("tenant_vrfs") or [], "networks": fab.get("tenant_networks") or [],
@@ -206,20 +222,70 @@ def registry():
 
 
 @app.post("/api/fabrics/{name}/run/{playbook}")
-async def run_playbook(name: str, playbook: str, check: bool = True):
+async def run_playbook(name: str, playbook: str, check: bool = True, limit: str | None = None):
     d = fabric_dir(name)
-    if playbook not in PLAYBOOKS:
-        raise HTTPException(404, f"Unknown playbook {playbook}")
     if not (d / "inventory.yaml").exists():
         raise HTTPException(404, f"No fabric called {name}")
-    return _run(f"fabrics/{name}/inventory.yaml", playbook, check)
+    eos = _platform(d) == "eos"
+    if playbook not in (EOS_PLAYBOOKS if eos else PLAYBOOKS):
+        raise HTTPException(404, f"Unknown playbook {playbook} for {'an Arista' if eos else 'an NX-OS'} fabric")
+    if limit is not None:
+        hosts = _hosts(yaml.safe_load((d / "inventory.yaml").read_text()) or {})
+        if limit not in hosts:
+            raise HTTPException(400, f"{limit} is not a switch in {name}")
+    return _run(f"fabrics/{name}/inventory.yaml", playbook, check, limit)
 
 
-def _run(inventory: str, playbook: str, check: bool):
+def _platform(d: Path) -> str:
+    for f in d.glob("group_vars/*/fabric.yaml"):
+        p = ((yaml.safe_load(f.read_text()) or {}).get("fabric") or {}).get("platform")
+        if p:
+            return p
+    return "nxos"
+
+
+class EosRender(BaseModel):
+    fabric: dict
+    host: dict
+    template: str = "eos_fabric"      # or eos_edge_asa: the firewall of an Arista edge
+
+
+@app.post("/api/eos/render")
+def eos_render(body: EosRender):
+    """The config eos_fabric sends to one switch, from the designer's values (nothing is saved)."""
+    try:
+        import jinja2
+    except ImportError:
+        raise HTTPException(501, "The config preview needs Jinja2 in the API's Python: ~/fabapi/bin/pip install jinja2")
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(REPO / "templates")), trim_blocks=True,
+                             undefined=jinja2.StrictUndefined, autoescape=False)
+    try:
+        if body.template not in ("eos_fabric", "eos_edge_asa"):
+            raise HTTPException(400, "Unknown template")
+        return {"config": env.get_template(f"{body.template}.j2").render(**body.fabric, **body.host)}
+    except jinja2.TemplateError as e:
+        raise HTTPException(400, f"Template error: {e}")
+
+
+# A real deploy first snapshots every device it is about to change (the snapshots page can put them back).
+# Read-only playbooks, dry runs and day0 (which writes files on automation1 only) take none.
+SNAP_BEFORE_DEPLOY = os.environ.get("FABRIC_SNAPSHOT_BEFORE_DEPLOY", "1") != "0"
+
+
+def _snap_first(playbook: str, check: bool) -> bool:
+    return SNAP_BEFORE_DEPLOY and not check and not playbook.endswith("day0") and not playbook.endswith("validate")
+
+
+def _run(inventory: str, playbook: str, check: bool, limit: str | None = None):
     if run_lock.locked():
         raise HTTPException(409, "Another playbook is already running")
 
     cmd = [str(ANSIBLE), "-i", inventory, f"playbooks/{playbook}.yaml"]
+    if limit and playbook.endswith("day0"):
+        # day0 runs on automation1 itself, so --limit would leave it nothing to run on: name the switch instead
+        cmd += ["-e", json.dumps({"only": limit})]
+    elif limit:
+        cmd += ["--limit", limit]
     if check:
         cmd.append("--check")
     env = {**os.environ,
@@ -229,6 +295,15 @@ def _run(inventory: str, playbook: str, check: bool):
 
     async def stream():
         async with run_lock:
+            if _snap_first(playbook, check):
+                yield "Snapshot of each device before the deploy (undo from the Snapshots page):\n"
+                try:
+                    res = await asyncio.to_thread(snapshots.before_deploy, str(Path(inventory).parent), limit, playbook)
+                    for r in res:
+                        yield f"  {r['device']}: " + (f"saved {r['id']}" if r["ok"] else f"not saved ({r['error']})") + "\n"
+                except Exception as e:      # a snapshot problem never blocks the deploy itself
+                    yield f"  snapshots not taken: {e}\n"
+                yield "\n"
             yield "$ " + " ".join(cmd) + "\n\n"
             proc = await asyncio.create_subprocess_exec(
                 *cmd, cwd=REPO, env=env,
@@ -360,6 +435,13 @@ def _krun(kind: str, name: str, playbook: str, check: bool):
         raise HTTPException(404, f"Unknown playbook {playbook}")
     if not (d / "inventory.yaml").exists():
         raise HTTPException(404, f"No {KINDS[kind][3]} called {name}")
+    if kind in ("edge", "dci"):
+        # An Arista edge or DCI runs the eos_ playbooks only, an NX-OS one the others
+        meta = {}
+        for f in d.glob(f"group_vars/*/{kind}.yaml"):
+            meta.update((yaml.safe_load(f.read_text()) or {}).get(kind) or {})
+        if (meta.get("platform") == "eos") != playbook.startswith("eos_"):
+            raise HTTPException(404, f"Unknown playbook {playbook} for this {KINDS[kind][3]}")
     return _run(f"{d.parent.name}/{name}/inventory.yaml", playbook, check)
 
 
@@ -719,5 +801,16 @@ app.include_router(monitor_router)
 
 
 # The designer, served at / (added last so the /api routes take priority)
+# Arista zero-touch provisioning: each booting switch fetches its own first-boot config
+app.include_router(ztp.router)
+
+# Configuration snapshots (web/snapshots.html); a restore waits for, and blocks, playbook runs
+snapshots.run_lock = run_lock
+app.include_router(snapshots.router)
+
+# The test centre (web/tests.html), served here too so it no longer needs its own service on port 8001
+from api.tests_api import router as tests_router   # noqa: E402
+app.include_router(tests_router)
+
 app.mount("/", StaticFiles(directory=REPO / "web", html=True), name="web")
 

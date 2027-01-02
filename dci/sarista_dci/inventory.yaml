@@ -7,7 +7,5 @@ all:
           hosts:
             DCI-R1:
               ansible_host: 10.50.99.241
-              mac: "0c:b0:67:6b:00:00"
             DCI-R2:
               ansible_host: 10.50.99.242
-              mac: "0c:a7:d9:af:00:00"

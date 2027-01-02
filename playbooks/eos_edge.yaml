@@ -1,0 +1,76 @@
+# Usage: ansible-playbook -i edge/<name>/inventory.yaml playbooks/eos_edge.yaml [--check]
+# Configures the firewall (ASAv) of an edge on an Arista fabric, from the Arista fabric designer.
+# The leaf side (the firewall subinterfaces and eBGP in each tenant VRF) is part of the fabric
+# itself and is configured by eos_fabric, so this playbook touches only the firewall.
+- name: Firewall
+  hosts: "*_firewalls"
+  gather_facts: false
+
+  tasks:
+    - name: Which firewall ports are shut, and the outside interface config
+      cisco.asa.asa_command:
+        commands:
+          - show interface ip brief
+          - "show running-config interface {{ outside_port }}"
+      register: ipb
+
+    - name: Remember them (the template sends "no shutdown" only to shut ports)
+      ansible.builtin.set_fact:
+        fw_shut: "{{ ipb.stdout[0].splitlines() | select('search', 'administratively down') | map('split') | map('first') | list }}"
+        fw_out_run: "{{ ipb.stdout[1] }}"
+
+    - name: Firewall config (interfaces, objects, NAT, health check, BGP)
+      cisco.asa.asa_config:
+        src: ../templates/eos_edge_asa.j2
+      vars:
+        full: false
+      register: cfg
+
+    - name: Lines sent (dry run = lines that WOULD be sent)
+      ansible.builtin.debug:
+        msg: "{{ cfg.updates | default([]) if cfg.updates | default([]) else 'none - already matches' }}"
+
+    # "dhcp client route track" only takes effect when "ip address dhcp setroute" is entered after it,
+    # and asa_config skips that line because it exists already: enter both again, once.
+    # This renews the DHCP lease, so the outside drops for a few seconds.
+    - name: Tie the DHCP default route to the health check (first time only)
+      cisco.asa.asa_config:
+        parents: "interface {{ outside_port }}"
+        lines:
+          - dhcp client route track 10
+          - ip address dhcp setroute
+        match: none
+      when: track_ip | default('') and outside.mode == 'dhcp' and 'dhcp client route track 10' not in fw_out_run
+      register: trackfix
+
+    # An access list is order-sensitive and asa_config only adds lines, so a changed policy would land
+    # after the deny. Instead each tenant's list is compared as a whole and, if it differs, rewritten.
+    - name: Read each tenant's access list
+      cisco.asa.asa_command:
+        commands: "show running-config | include ^access-list {{ item.vrf }}_IN "
+      loop: "{{ edge_links }}"
+      loop_control:
+        label: "{{ item.vrf }}_IN"
+      register: acls
+
+    - name: Rewrite each access list that differs from the policy
+      cisco.asa.asa_config:
+        lines: "{{ (['clear configure access-list ' ~ r.item.vrf ~ '_IN'] if have else []) + r.item.acl + ['access-group ' ~ r.item.vrf ~ '_IN in interface ' ~ r.item.nameif] }}"
+        match: none
+      vars:
+        have: "{{ r.stdout[0].splitlines() | map('trim') | select('match', '^access-list ' ~ r.item.vrf ~ '_IN ') | list }}"
+      when: have != r.item.acl
+      loop: "{{ acls.results }}"
+      loop_control:
+        loop_var: r
+        label: "{{ r.item.vrf }}_IN"
+      register: aclfix
+
+    - name: Access lists rewritten (dry run = lists that WOULD be rewritten)
+      ansible.builtin.debug:
+        msg: "{{ aclfix.results | selectattr('changed') | map(attribute='r') | map(attribute='item') | map(attribute='vrf') | list or 'none - already match the policy' }}"
+
+    - name: Save config if anything changed
+      cisco.asa.asa_command:
+        commands: write memory
+      when: (cfg.changed or aclfix.changed or trackfix.changed | default(false)) and not ansible_check_mode

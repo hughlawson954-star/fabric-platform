@@ -6,7 +6,7 @@
 #   ... -e test_run=/tmp/myrun          where to keep the results (default: ~/.local/state/fabric-platform/test-runs/)
 #
 # tests/testkit.py turns the plan into one command list per device, Ansible runs them (eAPI for Arista EOS,
-# SSH for the ASA), and testkit.py scores the answers into report.json. The test page runs this same playbook.
+# the fabric's own connection for Cisco NX-OS, SSH for the ASA), and testkit.py scores the answers into report.json. The test page runs this same playbook.
 
 - name: Prepare the test run
   hosts: localhost
@@ -67,9 +67,15 @@
           register: asa
           when: ansible_network_os == 'cisco.asa.asa'
 
+        - name: Cisco NX-OS
+          cisco.nxos.nxos_command:
+            commands: "{{ cmds }}"
+          register: nxos
+          when: ansible_network_os == 'cisco.nxos.nxos'
+
         - name: Keep the answers
           ansible.builtin.copy:
-            content: "{{ {'commands': cmds, 'outputs': (eos.stdout if eos is not skipped else asa.stdout)} | to_json }}"
+            content: "{{ {'commands': cmds, 'outputs': (eos.stdout if eos is not skipped else nxos.stdout if nxos is not skipped else asa.stdout)} | to_json }}"
             dest: "{{ run_dir }}/raw/{{ inventory_hostname }}.json"
             mode: "0600"
           delegate_to: localhost

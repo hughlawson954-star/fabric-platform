@@ -70,7 +70,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:8px;paddin
  <div class="wrap">
   <h1>Edge designer</h1>
   <p>Connect a fabric's tenants to a firewall (ASAv) on its border switch. The firewall routes and filters between tenants and to the untrusted zone (the internet through the GNS3 NAT node). Build the fabric in the fabric designer first, with one border switch.</p>
-  <nav class="links"><a href="/">Fabric designer</a><a href="/registry.html">Registry</a><a href="/ops.html">Operations</a><a href="/dci.html">DCI</a><a href="#policy">Policy</a><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">Firewall setup</a><a href="#deploy">Save and deploy</a></nav>
+  <nav class="links"><a href="#policy">Policy</a><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">Firewall setup</a><a href="#deploy">Save and deploy</a></nav>
  </div>
 </header>
 
@@ -527,5 +527,7 @@ $('confirmyes').addEventListener('click',()=>run(false));
 $('confirmno').addEventListener('click',()=>$('confirm').hidden=true);
 load();
 </script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
 </body>
 </html>

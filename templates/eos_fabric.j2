@@ -1,0 +1,202 @@
+{#- Arista EOS fabric switch: spine (EVPN route server), leaf (VTEP), gateway (multi-domain EVPN gateway)
+    or dci (a DCI router joining the sites' gateways).
+    Variables: host_vars/<switch>.yaml from the Arista fabric designer, group_vars/<fabric>/fabric.yaml. -#}
+{%- set rid = loopback0.split('/')[0] -%}
+{%- set bfd = fabric.bfd | default({'interval': 1000, 'multiplier': 3}) -%}
+router bfd
+   interval {{ bfd.interval }} min-rx {{ bfd.interval }} multiplier {{ bfd.multiplier }} default
+!
+{% if role == 'leaf' %}
+{% for n in networks | default([]) %}
+vlan {{ n.vlan }}
+   name {{ n.vrf }}
+{% endfor %}
+{% endif %}
+{% if role in ['leaf', 'gateway'] %}
+{% for t in tenant_vrfs %}
+vrf instance {{ t.name }}
+ip routing vrf {{ t.name }}
+{% endfor %}
+!
+{% endif %}
+{% for l in p2p_links %}
+interface {{ l.port }}
+   description {{ l.peer }} {{ l.peer_port }}
+   no switchport
+   mtu {{ fabric.mtu | default(9214) }}
+   ip address {{ l.ip }}
+{% endfor %}
+{% if role == 'leaf' %}
+{% for n in networks | default([]) if n.port is defined %}
+interface {{ n.port }}
+   description {{ n.host | default('Host') }}
+   switchport access vlan {{ n.vlan }}
+{% endfor %}
+{% if firewall is defined %}
+interface {{ firewall.port }}
+   description {{ firewall.name }} {{ firewall.peer_port }}
+   no switchport
+{% for f in firewall.links %}
+interface {{ firewall.port }}.{{ f.vlan }}
+   description {{ firewall.name }} {{ f.vrf }}
+   encapsulation dot1q vlan {{ f.vlan }}
+   vrf {{ f.vrf }}
+   ip address {{ f.ip }}
+{% endfor %}
+{% endif %}
+{% endif %}
+interface Loopback0
+   ip address {{ loopback0 }}
+{% if role == 'leaf' %}
+interface Loopback1
+   ip address {{ loopback1 }}
+{% for n in networks | default([]) %}
+interface Vlan{{ n.vlan }}
+   vrf {{ n.vrf }}
+   ip address {{ n.gateway }}
+{% endfor %}
+{% elif role == 'gateway' %}
+interface Loopback1
+   description Shared VTEP for {{ fabric.site }} (same on both {{ fabric.site }} gateways)
+   ip address {{ loopback1 }}
+{% endif %}
+{% if role in ['leaf', 'gateway'] %}
+interface Vxlan1
+   vxlan source-interface Loopback1
+{% if role == 'gateway' %}
+   vxlan virtual-router encapsulation mac-address {{ gateway.router_mac }}
+{% endif %}
+   vxlan udp-port 4789
+{% for t in tenant_vrfs %}
+   vxlan vrf {{ t.name }} vni {{ t.l3vni }}
+{% endfor %}
+{% endif %}
+!
+router bgp {{ bgp_asn }}
+   router-id {{ rid }}
+   maximum-paths 4 ecmp 4
+{% if role == 'spine' %}
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY bfd
+{% for l in p2p_links %}
+   neighbor {{ l.peer_ip }} peer group UNDERLAY
+   neighbor {{ l.peer_ip }} remote-as {{ l.peer_asn }}
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+{% endfor %}
+   neighbor EVPN peer group
+   neighbor EVPN update-source Loopback0
+   neighbor EVPN ebgp-multihop 3
+   neighbor EVPN send-community extended
+   neighbor EVPN next-hop-unchanged
+{% for p in evpn_peers %}
+   neighbor {{ p.ip }} peer group EVPN
+   neighbor {{ p.ip }} remote-as {{ p.asn }}
+   neighbor {{ p.ip }} description {{ p.name }}
+{% endfor %}
+   network {{ loopback0 }}
+   address-family evpn
+      neighbor EVPN activate
+   address-family ipv4
+      no neighbor EVPN activate
+{% elif role == 'leaf' %}
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY remote-as {{ fabric.spine_asn }}
+   neighbor UNDERLAY bfd
+{% for l in p2p_links %}
+   neighbor {{ l.peer_ip }} peer group UNDERLAY
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+{% endfor %}
+   neighbor EVPN peer group
+   neighbor EVPN remote-as {{ fabric.spine_asn }}
+   neighbor EVPN update-source Loopback0
+   neighbor EVPN ebgp-multihop 3
+   neighbor EVPN send-community extended
+{% for p in evpn_peers %}
+   neighbor {{ p.ip }} peer group EVPN
+{% endfor %}
+   network {{ loopback0 }}
+   network {{ loopback1 }}
+   address-family evpn
+      neighbor EVPN activate
+   address-family ipv4
+      no neighbor EVPN activate
+{% for t in tenant_vrfs %}
+   vrf {{ t.name }}
+      rd {{ rid }}:{{ t.l3vni }}
+      route-target import evpn {{ t.l3vni }}:{{ t.l3vni }}
+      route-target export evpn {{ t.l3vni }}:{{ t.l3vni }}
+{% if firewall is defined %}
+{% for f in firewall.links if f.vrf == t.name %}
+      neighbor {{ f.peer_ip }} remote-as {{ firewall.asn }}
+      neighbor {{ f.peer_ip }} description {{ firewall.name }}
+{% endfor %}
+{% endif %}
+      redistribute connected
+{% endfor %}
+{% elif role == 'dci' %}
+{# A DCI router: plain eBGP to every site's gateways (IPv4 only); the EVPN between the sites runs gateway to gateway over it #}
+{% for l in p2p_links %}
+   neighbor {{ l.peer_ip }} remote-as {{ l.peer_asn }}
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+   neighbor {{ l.peer_ip }} bfd
+{% endfor %}
+   network {{ loopback0 }}
+{% elif role == 'gateway' %}
+   neighbor SPINE peer group
+   neighbor SPINE remote-as {{ fabric.spine_asn }}
+   neighbor SPINE bfd
+{% for l in p2p_links if l.group == 'SPINE' %}
+   neighbor {{ l.peer_ip }} peer group SPINE
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+{% endfor %}
+   neighbor DCI peer group
+   neighbor DCI remote-as {{ gateway.dci_asn }}
+   neighbor DCI bfd
+{% for l in p2p_links if l.group == 'DCI' %}
+   neighbor {{ l.peer_ip }} peer group DCI
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+{% endfor %}
+   neighbor PEER-GW peer group
+   neighbor PEER-GW remote-as {{ bgp_asn }}
+   neighbor PEER-GW next-hop-self
+   neighbor PEER-GW bfd
+{% for l in p2p_links if l.group == 'PEER-GW' %}
+   neighbor {{ l.peer_ip }} peer group PEER-GW
+   neighbor {{ l.peer_ip }} description {{ l.peer }}
+{% endfor %}
+   neighbor SPINE-EVPN peer group
+   neighbor SPINE-EVPN remote-as {{ fabric.spine_asn }}
+   neighbor SPINE-EVPN update-source Loopback0
+   neighbor SPINE-EVPN ebgp-multihop 3
+   neighbor SPINE-EVPN send-community extended
+{% for p in evpn_peers if p.group == 'SPINE-EVPN' %}
+   neighbor {{ p.ip }} peer group SPINE-EVPN
+{% endfor %}
+   neighbor REMOTE-GW peer group
+   neighbor REMOTE-GW update-source Loopback0
+   neighbor REMOTE-GW ebgp-multihop 5
+   neighbor REMOTE-GW send-community extended
+{% for p in evpn_peers if p.group == 'REMOTE-GW' %}
+   neighbor {{ p.ip }} peer group REMOTE-GW
+   neighbor {{ p.ip }} remote-as {{ p.asn }}
+   neighbor {{ p.ip }} description {{ p.name }}
+{% endfor %}
+   network {{ loopback0 }}
+   network {{ loopback1 }}
+   address-family evpn
+      neighbor SPINE-EVPN activate
+      neighbor REMOTE-GW activate
+      neighbor REMOTE-GW domain remote
+      neighbor default next-hop-self received-evpn-routes route-type ip-prefix inter-domain
+   address-family ipv4
+      no neighbor SPINE-EVPN activate
+      no neighbor REMOTE-GW activate
+{% for t in tenant_vrfs %}
+   vrf {{ t.name }}
+      rd {{ rid }}:{{ t.l3vni }}
+      route-target import evpn {{ t.l3vni }}:{{ t.l3vni }}
+      route-target export evpn {{ t.l3vni }}:{{ t.l3vni }}
+{# A gateway has no address in a tenant VRF: without its own router ID, BGP never starts in the VRF #}
+      router-id {{ rid }}
+{% endfor %}
+{% endif %}

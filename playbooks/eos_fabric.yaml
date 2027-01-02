@@ -1,0 +1,56 @@
+# Configures an Arista EOS fabric from the Arista fabric designer's files, over eAPI.
+#   Dry run (the page's Dry run, or --check): shows the difference on each switch and changes nothing.
+#   Deploy: sends the configuration and saves it when anything changed.
+# Only adds and changes lines; it never removes configuration the designer does not know about.
+
+- name: Configure the Arista fabric
+  hosts: all
+  gather_facts: false
+  diff: true
+  vars:
+    eos_config_dir: "{{ lookup('env', 'HOME') }}/.local/state/fabric-platform/eos-configs"
+  pre_tasks:
+    - name: Folder for the rendered configs
+      ansible.builtin.file:
+        path: "{{ eos_config_dir }}"
+        state: directory
+        mode: "0750"
+      delegate_to: localhost
+      run_once: true
+      check_mode: false
+      diff: false
+      changed_when: false
+  tasks:
+    - name: Check this fabric is an Arista EOS fabric
+      ansible.builtin.assert:
+        that:
+          - fabric.platform | default('') == 'eos'
+          - role in ['spine', 'leaf', 'gateway', 'dci']
+        fail_msg: "{{ inventory_hostname }}: not an Arista fabric switch (fabric.platform is not eos, or no role)"
+        quiet: true
+
+    - name: Render the configuration (kept as the switch's intended config)
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../templates/eos_fabric.j2"
+        dest: "{{ eos_config_dir }}/{{ inventory_hostname }}.cfg"
+        mode: "0640"
+      delegate_to: localhost
+      check_mode: false
+      diff: false
+      changed_when: false
+
+    - name: Send the configuration
+      arista.eos.eos_config:
+        src: "{{ eos_config_dir }}/{{ inventory_hostname }}.cfg"
+        save_when: modified
+      register: result
+
+    - name: What changed
+      ansible.builtin.debug:
+        msg: >-
+          {{ ('No change: the switch already matches its design'
+              ~ ((' (' ~ n ~ ' line(s) re-sent that EOS only shows differently, such as defaults it hides)') if n | int > 0 else ''))
+             if not (result.changed | default(false))
+             else (n ~ ' line(s) ' ~ ('would change' if ansible_check_mode else 'changed')) }}
+      vars:
+        n: "{{ (result.updates | default([])) | length }}"

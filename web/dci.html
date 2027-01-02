@@ -67,7 +67,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:8px;paddin
  <div class="wrap">
   <h1>DCI designer</h1>
   <p>Join two fabrics through their border switches and a DCI switch. Pick the fabrics, the method and the DCI switch; the plan, configs and Ansible files follow. Each fabric is built in the fabric designer first, with one border switch.</p>
-  <nav class="links"><a href="/">Fabric designer</a><a href="/registry.html">Registry</a><a href="/ops.html">Operations</a><a href="/edge.html">Edge</a><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">DCI switch setup</a><a href="#deploy">Save and deploy</a></nav>
+  <nav class="links"><a href="#plan">Plan</a><a href="#config">Config preview</a><a href="#bootstrap">DCI switch setup</a><a href="#deploy">Save and deploy</a></nav>
  </div>
 </header>
 
@@ -460,5 +460,7 @@ $('confirmyes').addEventListener('click',()=>run(false));
 $('confirmno').addEventListener('click',()=>$('confirm').hidden=true);
 load();
 </script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
 </body>
 </html>

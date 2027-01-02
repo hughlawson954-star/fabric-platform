@@ -1,4 +1,5 @@
-"""Fabric monitoring (Phase 4, part 1): live switch, link and session state over NX-API.
+"""Fabric monitoring (Phase 4, part 1): live switch, link and session state over NX-API,
+and over eAPI for Arista EOS fabrics (platform: eos in fabric.yaml).
 
 Read-only. Every command sent to a switch is a fixed 'show' command in this file.
 Credentials are asked from Ansible itself (ansible_user / ansible_password for the first switch),
@@ -383,6 +384,219 @@ async def _poll(d: Path) -> dict:
             "switches": switches, "links": links}
 
 
+# ---------- Arista EOS fabrics, over eAPI ----------
+EAPI_PORT = os.environ.get("FABRIC_EAPI_PORT", "")
+EOS_COMMANDS = {
+    "version": "show version",
+    "cpu": "show processes top once",
+    "interfaces": "show interfaces description",
+    "underlay": "show ip bgp summary",
+    "bgp": "show bgp evpn summary",
+    "vteps": "show vxlan vtep",
+    "vxlan": "show interfaces Vxlan1",
+}
+EOS_LABELS = {"os": "EOS", "ospf": "Underlay BGP Established", "ospf_short": "Underlay",
+              "ospf_detail": "Underlay BGP sessions", "ospf_link": "up, but underlay BGP not Established",
+              "bgp": "BGP EVPN sessions", "nve_peers": "VXLAN VTEPs seen", "nve_short": "VTEPs",
+              "vnis": "Tenant VRFs on VXLAN", "vni_short": "VRFs", "degraded": "Up, underlay BGP not Established"}
+
+
+def _platform(d: Path) -> str:
+    for f in d.glob("group_vars/*/fabric.yaml"):
+        p = ((yaml.safe_load(f.read_text()) or {}).get("fabric") or {}).get("platform")
+        if p:
+            return p
+    return "nxos"
+
+
+def _tenant_vrfs(d: Path) -> list:
+    for f in d.glob("group_vars/*/fabric.yaml"):
+        v = (yaml.safe_load(f.read_text()) or {}).get("tenant_vrfs")
+        if v:
+            return [x["name"] for x in v]
+    return []
+
+
+def _eapi_url(host: str) -> str:
+    return f"https://{host}{':' + EAPI_PORT if EAPI_PORT else ''}/command-api"
+
+
+async def _eapi(client: httpx.AsyncClient, host: str, auth: tuple[str, str], commands: dict = EOS_COMMANDS) -> dict:
+    """All the commands in one eAPI call. EOS stops a batch at the first command it rejects
+    (for example show vxlan vtep on a spine), so then each command is asked on its own."""
+    url = _eapi_url(host)
+
+    async def run(cmds):
+        r = await client.post(url, auth=auth, json={"jsonrpc": "2.0", "method": "runCmds", "id": 1,
+                                                    "params": {"version": 1, "cmds": cmds, "format": "json"}})
+        if r.status_code == 401:
+            r.raise_for_status()
+        r.raise_for_status()
+        return r.json()
+
+    j = await run(list(commands.values()))
+    if "result" in j:
+        return dict(zip(commands, j["result"]))
+    out = {}
+    for key, cmd in commands.items():
+        try:
+            one = await run([cmd])
+            out[key] = (one.get("result") or [None])[0]
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 401:
+                raise
+            out[key] = None
+    if all(v is None for v in out.values()):
+        raise httpx.HTTPStatusError("eAPI answered with errors only", request=None, response=httpx.Response(500))
+    return out
+
+
+async def _eapi_retry(client, host, auth, commands=EOS_COMMANDS):
+    try:
+        return await _eapi(client, host, auth, commands)
+    except (httpx.TimeoutException, httpx.TransportError):
+        await asyncio.sleep(2)
+        return await _eapi(client, host, auth, commands)
+
+
+def _eos_parse(raw: dict, links: list) -> dict:
+    v = raw.get("version") or {}
+    up = _f(v.get("uptime"))
+    mem_t, mem_f = _f(v.get("memTotal")), _f(v.get("memFree"))
+    cpu = (((raw.get("cpu") or {}).get("cpuInfo") or {}).get("%Cpu(s)") or {})
+    idle = _f(cpu.get("idle"))
+    port_of = {l["peer_ip"]: l["port"] for l in links}
+    under = (((raw.get("underlay") or {}).get("vrfs") or {}).get("default") or {}).get("peers") or {}
+    evpn = (((raw.get("bgp") or {}).get("vrfs") or {}).get("default") or {}).get("peers") or {}
+    vx = (((raw.get("vxlan") or {}).get("interfaces") or {}).get("Vxlan1")) or {}
+    vx_up = str(vx.get("lineProtocolStatus", "")).lower() == "up"
+    return {
+        "version": v.get("version"),
+        "uptime": f"{int(up // 86400)}d {int(up % 86400 // 3600)}h {int(up % 3600 // 60)}m" if up is not None else None,
+        "cpu_pct": round(100 - idle, 1) if idle is not None else None,
+        "mem_pct": round(100 * (mem_t - mem_f) / mem_t, 1) if mem_t and mem_f is not None else None,
+        "interfaces": {n: {"state": "up" if str(i.get("lineProtocolStatus", "")).lower() == "up" else
+                           str(i.get("interfaceStatus", "down")).lower(), "reason": i.get("description", "")}
+                       for n, i in ((raw.get("interfaces") or {}).get("interfaceDescriptions") or {}).items()},
+        # The underlay is eBGP here; it fills the same slot as OSPF on NX-OS so the page shows both the same way
+        "ospf": [{"rid": ip, "state": p.get("peerState"),
+                  "intf": port_of.get(ip, "-")} for ip, p in under.items()],
+        "bgp": [{"peer": ip, "state": p.get("peerState"), "prefixes": p.get("prefixReceived")} for ip, p in evpn.items()],
+        "nve_peers": [{"ip": ip, "state": "Up"} for ip in ((raw.get("vteps") or {}).get("vteps") or [])],
+        "vnis": [{"vni": vni, "type": f"L3 ({vrf})", "state": "Up" if vx_up else "Down", "flags": ""}
+                 for vrf, vni in (vx.get("vrfToVniMap") or {}).items()],
+    }
+
+
+async def _poll_eos(d: Path) -> dict:
+    design = _design(d)
+    auth = _credentials(d)
+    vrfs = _tenant_vrfs(d)
+    order = {"spine": 0, "leaf": 1, "gateway": 2}
+    names = sorted(design, key=lambda n: (order.get(design[n].get("role"), 3), n))
+    async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+        results = await asyncio.gather(*[_eapi_retry(client, design[n]["mgmt"], auth) for n in names],
+                                       return_exceptions=True)
+    switches = []
+    for n, res in zip(names, results):
+        sw = design[n]
+        role = sw.get("role", "unknown")
+        entry = {"name": n, "role": role, "mgmt": sw["mgmt"], "border": False}   # the edge marks its own leaf
+        res, stale = _keep(n, res, time.time())
+        if stale:
+            entry["stale"] = stale
+        if isinstance(res, Exception):
+            err = _why(res).replace("NX-API", "eAPI")
+            entry.update(reachable=False, status="down", problems=[f"Not reachable over eAPI: {err}"])
+            switches.append(entry)
+            continue
+        links = sw.get("p2p_links") or []
+        peers = sw.get("evpn_peers") or []
+        st = _eos_parse(res, links)
+        entry.update(reachable=True, **st)
+        problems = []
+        for l in links:
+            i = _iface(st, l["port"])
+            if not i or i["state"] != "up":
+                problems.append(f"{l['port']} to {l['peer']} is {i['state'] if i else 'missing'}")
+        want_u = {l["peer_ip"] for l in links}
+        est_u = sum(1 for o in st["ospf"] if o["rid"] in want_u and o["state"] == "Established")
+        want_e = {p["ip"] for p in peers}
+        est_e = sum(1 for b in st["bgp"] if b["peer"] in want_e and b["state"] == "Established")
+        entry["expected"] = {"ospf": len(want_u), "bgp": len(want_e)}
+        entry["counts"] = {"ospf": est_u, "bgp": est_e}
+        for o in st["ospf"]:
+            if o["rid"] in want_u and not o["state"] == "Established":
+                problems.append(f"Underlay BGP to {o['rid']} ({o['intf']}) is {o['state']}")
+        missing = want_u - {o["rid"] for o in st["ospf"]}
+        if missing:
+            problems.append("No underlay BGP session to " + ", ".join(sorted(missing)))
+        if est_e < len(want_e):
+            down = sorted(want_e - {b["peer"] for b in st["bgp"] if b["state"] == "Established"})
+            names_down = [next((p["name"] for p in peers if p["ip"] == ip), ip) for ip in down]
+            problems.append(f"BGP EVPN {est_e} of {len(want_e)} Established (not: {', '.join(names_down)})")
+        if role in ("leaf", "gateway"):
+            vni_up = sum(1 for v in st["vnis"] if v["state"] == "Up")
+            # Which VTEPs a switch sees depends on the routes in use, so they are shown, not judged
+            entry["expected"].update(nve_peers=len(st["nve_peers"]), vnis=len(vrfs))
+            entry["counts"].update(nve_peers=len(st["nve_peers"]), vnis=vni_up)
+            if vni_up < len(vrfs):
+                problems.append(f"Tenant VRFs on Vxlan1: {vni_up} of {len(vrfs)} up")
+        entry["fabric_ports"] = [l["port"] for l in links]
+        entry["problems"] = problems
+        entry["status"] = "degraded" if problems else "ok"
+        switches.append(entry)
+
+    # Links once each. A link to a switch outside this fabric (a DCI router) is judged from this end only.
+    by = {s["name"]: s for s in switches}
+    links, seen = [], set()
+    for s in switches:
+        for l in design[s["name"]].get("p2p_links") or []:
+            key = tuple(sorted([(s["name"], l["port"]), (l["peer"], l["peer_port"])]))
+            if key in seen:
+                continue
+            seen.add(key)
+            ends = []
+            for name, port in ((s["name"], l["port"]), (l["peer"], l["peer_port"])):
+                sw = by.get(name)
+                if sw is None:
+                    continue                      # outside this fabric
+                if not sw.get("reachable"):
+                    ends.append(None)
+                    continue
+                i = _iface(sw, port)
+                ok = any(o["intf"] == port and o["state"] == "Established" for o in sw["ospf"])
+                ends.append((bool(i and i["state"] == "up"), ok))
+            if None in ends:
+                state, why = "unknown", "a switch is not reachable"
+            elif not all(e[0] for e in ends):
+                state, why = "down", "interface down"
+            elif not all(e[1] for e in ends):
+                state, why = "degraded", EOS_LABELS["ospf_link"]
+            else:
+                state, why = "up", ""
+            links.append({"a": s["name"], "a_port": l["port"], "b": l["peer"], "b_port": l["peer_port"],
+                          "state": state, "reason": why + ("" if l["peer"] in by else " (outside this fabric: checked from this end)").strip()})
+
+    def got(k):
+        return sum(sw.get("counts", {}).get(k, 0) for sw in switches)
+    vx = [n for n in names if design[n].get("role") in ("leaf", "gateway")]
+    expect = {
+        "ospf": sum(len(sw.get("p2p_links") or []) for sw in design.values()),
+        "bgp": sum(len(sw.get("evpn_peers") or []) for sw in design.values()),
+        "nve_peers": got("nve_peers"),
+        "vnis": len(vx) * len(vrfs),
+    }
+    summary = {
+        "switches": (sum(1 for s in switches if s.get("reachable")), len(switches)),
+        "healthy": sum(1 for s in switches if s.get("status") == "ok"),
+        "links": (sum(1 for l in links if l["state"] == "up"), len(links)),
+        **{k: (got(k), expect[k]) for k in expect},
+    }
+    return {"fabric": d.name, "platform": "eos", "labels": EOS_LABELS, "polled_at": time.time(),
+            "summary": summary, "switches": switches, "links": links}
+
+
 # ---------- DCI ----------
 def _dci_dir(name: str) -> Path:
     if not NAME.match(name):
@@ -538,10 +752,11 @@ async def _ascii(client: httpx.AsyncClient, host: str, auth: tuple[str, str], cm
 
 def _parse_ping(text: str) -> dict:
     out = {"sent": None, "recv": None, "loss": None, "min": None, "avg": None, "max": None}
-    m = re.search(r"(\d+) packets transmitted, (\d+) packets received, ([\d.]+)% packet loss", text)
+    # NX-OS: "5 packets transmitted, 5 packets received, 0.00% packet loss"; EOS: "5 packets transmitted, 5 received, 0% packet loss"
+    m = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received, ([\d.]+)% packet loss", text)
     if m:
         out.update(sent=int(m[1]), recv=int(m[2]), loss=float(m[3]))
-    m = re.search(r"min/avg/max = ([\d.]+)/([\d.]+)/([\d.]+)", text)
+    m = re.search(r"min/avg/max(?:/mdev)? = ([\d.]+)/([\d.]+)/([\d.]+)", text)
     if m:
         out.update(min=float(m[1]), avg=float(m[2]), max=float(m[3]))
     return out
@@ -613,6 +828,14 @@ async def dci_routes(name: str, switch: str):
             "vrfs": [{"vrf": v, "routes": _route_rows(raw.get(v))} for v in vrfs]}
 
 
+def _dci_platform(d: Path) -> str:
+    for f in d.glob("group_vars/*/dci.yaml"):
+        p = ((yaml.safe_load(f.read_text()) or {}).get("dci") or {}).get("platform")
+        if p:
+            return p
+    return "nxos"
+
+
 @router.get("/api/dci/{name}/status")
 async def dci_status(name: str, fresh: bool = False):
     d = _dci_dir(name)
@@ -623,7 +846,13 @@ async def dci_status(name: str, fresh: bool = False):
         if hit and not fresh and time.time() - hit[0] < CACHE_SECONDS:
             data = hit[1]
         else:
-            data = await _poll_dci(d)
+            if _dci_platform(d) == "eos":
+                # An Arista DCI (routers joining every site's gateways) is read like an Arista fabric
+                data = await _poll_eos(d)
+                data.update(dci=name, multisite=True)
+                data["summary"]["sessions"] = data["summary"]["ospf"]
+            else:
+                data = await _poll_dci(d)
             _cache[key] = (time.time(), data)
             _observe(key, _dci_facts(data))
     return {**data, "age": round(time.time() - data["polled_at"], 1)}
@@ -729,6 +958,35 @@ def _default_nh(body) -> str | None:
     return None
 
 
+def _eos_bgp_vrf(raw) -> dict:
+    """{(vrf, neighbor ip): {state, prefixes, uptime, asn}} from EOS 'show ip bgp summary vrf all'."""
+    out = {}
+    for vrf, v in ((raw or {}).get("vrfs") or {}).items():
+        for ip, n in (v.get("peers") or {}).items():
+            up = _f(n.get("upDownTime"))
+            out[(vrf, ip)] = {"state": n.get("peerState"), "prefixes": n.get("prefixReceived"), "asn": n.get("asn"),
+                              "uptime": time.strftime("%H:%M:%S", time.gmtime(time.time() - up)) if up and n.get("peerState") == "Established" else None}
+    return out
+
+
+def _eos_default_nh(raw, vrf) -> str | None:
+    try:
+        r = raw["vrfs"][vrf]["routes"]["0.0.0.0/0"]
+        return (r.get("vias") or [{}])[0].get("nexthopAddr")
+    except (KeyError, TypeError, IndexError):
+        return None
+
+
+async def _eapi_text(client, host, auth, cmd) -> str:
+    r = await client.post(_eapi_url(host), auth=auth, json={"jsonrpc": "2.0", "method": "runCmds", "id": 1,
+                                                          "params": {"version": 1, "cmds": [cmd], "format": "text"}})
+    r.raise_for_status()
+    j = r.json()
+    if "error" in j:
+        raise RuntimeError(str(j["error"].get("message", "eAPI error"))[:200])
+    return j["result"][0].get("output", "")
+
+
 async def _poll_edge(d: Path) -> dict:
     design = _design(d)
     meta = {}
@@ -742,6 +1000,31 @@ async def _poll_edge(d: Path) -> dict:
     fwl = {l["vrf"]: l for l in (design.get(fw) or {}).get("edge_links") or []}
     track_ip = (design.get(fw) or {}).get("track_ip")
     acl_names = [f"{l['vrf']}_IN" for l in links if VRF.match(str(l["vrf"]))]
+    eos = meta.get("platform") == "eos"
+    api = "eAPI" if eos else "NX-API"
+
+    async def read_border_eos():
+        cmds = {k: EOS_COMMANDS[k] for k in ("version", "cpu", "interfaces")}
+        cmds["bgp_vrf"] = "show ip bgp summary vrf all"
+        cmds.update({f"default:{l['vrf']}": f"show ip route vrf {l['vrf']} 0.0.0.0/0" for l in links if VRF.match(str(l["vrf"]))})
+        async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+            return await _eapi_retry(client, design[border]["mgmt"], auth, cmds)
+
+    async def ping_eos(host, p):
+        """EOS: the ping runs on the leaf that holds the tenant's gateway, sourced from it (so NAT applies)."""
+        res = {"src": host, "dst": "internet", "vrf": p["vrf"], "src_ip": p.get("source"), "dst_ip": meta.get("test_ip", "8.8.8.8")}
+        try:
+            if not (IPV4.match(str(res["src_ip"])) and IPV4.match(str(res["dst_ip"])) and VRF.match(str(p["vrf"]))):
+                raise RuntimeError("no source or test address")
+            async with httpx.AsyncClient(verify=False, timeout=TIMEOUT) as client:
+                text = await _eapi_text(client, design[host]["mgmt"], auth,
+                                        f"ping vrf {p['vrf']} {res['dst_ip']} source {res['src_ip']} repeat 5 timeout 1")
+            res.update(_parse_ping(text))
+            if res["sent"] is None:
+                res["error"] = "could not read the ping result"
+        except Exception as e:
+            res["error"] = _why(e).replace("NX-API", "eAPI") if not isinstance(e, RuntimeError) else str(e)
+        return res
 
     async def read_border():
         cmds = {**DCI_COMMANDS, **{f"default:{l['vrf']}": f"show ip route 0.0.0.0/0 vrf {l['vrf']}"
@@ -768,8 +1051,13 @@ async def _poll_edge(d: Path) -> dict:
             res["error"] = _why(e) if not isinstance(e, RuntimeError) else str(e)
         return res
 
-    out = await asyncio.gather(read_border(), read_fw(), *[ping(l) for l in links if l.get("internet")],
-                               return_exceptions=True)
+    if eos:
+        inet = {l["vrf"] for l in links if l.get("internet")}
+        pjobs = [ping_eos(h, p) for h in design for p in design[h].get("edge_pings") or [] if p.get("vrf") in inet]
+        out = await asyncio.gather(read_border_eos(), read_fw(), *pjobs, return_exceptions=True)
+    else:
+        out = await asyncio.gather(read_border(), read_fw(), *[ping(l) for l in links if l.get("internet")],
+                                   return_exceptions=True)
     now = time.time()
     braw, fraw, pings = out[0], out[1], list(out[2:])
     braw, bstale = _keep(f"edge:{d.name}:{border}", braw, now)
@@ -782,9 +1070,9 @@ async def _poll_edge(d: Path) -> dict:
         b["stale"] = bstale
     bst, bbgp = None, {}
     if isinstance(braw, Exception):
-        b.update(reachable=False, status="down", problems=[f"Not reachable over NX-API: {_why(braw)}"])
+        b.update(reachable=False, status="down", problems=[f"Not reachable over {api}: {_why(braw).replace('NX-API', api)}"])
     else:
-        bst, bbgp = _parse(braw), _bgp_vrf(braw.get("bgp_vrf"))
+        bst, bbgp = (_eos_parse(braw, []), _eos_bgp_vrf(braw.get("bgp_vrf"))) if eos else (_parse(braw), _bgp_vrf(braw.get("bgp_vrf")))
         b.update(reachable=True, version=bst["version"], uptime=bst["uptime"], cpu_pct=bst["cpu_pct"], mem_pct=bst["mem_pct"])
     switches.append(b)
     # firewall
@@ -828,7 +1116,7 @@ async def _poll_edge(d: Path) -> dict:
                "nat": nat, "ping": {k: pg.get(k) for k in ("sent", "recv", "loss", "min", "avg", "max", "error")} if pg else None}
         # Which default route the border is using: this firewall, or one from across the DCI (active/standby)
         if bst:
-            nh = _default_nh(braw.get(f"default:{v}"))
+            nh = _eos_default_nh(braw.get(f"default:{v}"), v) if eos else _default_nh(braw.get(f"default:{v}"))
             row["default"] = {"nh": nh, "via": "none" if not nh else "this firewall" if nh == l["peer_ip"] else "other site"}
         tenants.append(row)
         if bst:
@@ -882,6 +1170,7 @@ async def _poll_edge(d: Path) -> dict:
     }
     summary["active"] = sum(1 for t in tenants if (t.get("default") or {}).get("via") == "this firewall")
     return {"kind": "edge", "edge": d.name, "name": meta.get("name", d.name), "fabric": meta.get("fabric"), "role": role,
+            "platform": "eos" if eos else "nxos",
             "polled_at": now, "summary": summary, "switches": switches, "tenants": tenants, "pings": hist, "acls": acls}
 
 
@@ -949,7 +1238,7 @@ async def fabric_status(name: str, fresh: bool = False):
         if hit and not fresh and time.time() - hit[0] < CACHE_SECONDS:
             data = hit[1]
         else:
-            data = await _poll(d)
+            data = await (_poll_eos(d) if _platform(d) == "eos" else _poll(d))
             _cache[name] = (time.time(), data)
     return {**data, "age": round(time.time() - data["polled_at"], 1)}
 

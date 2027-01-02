@@ -59,9 +59,48 @@ def plans():
         devices = sorted({c["device"] for s in p["steps"] for c in s["checks"]})
         out.append({"name": p["name"], "title": p.get("title", p["name"]), "description": p.get("description", ""),
                     "sites": p.get("sites", []), "devices": len(devices),
-                    "has_vault": (d / "group_vars" / "all" / "vault.yaml").exists(),
+                    "has_vault": any(d.glob("group_vars/*/vault.yaml")), "generated": bool(p.get("generated")),
                     "steps": [{"id": s["id"], "title": s["title"], "checks": len(s["checks"])} for s in p["steps"]]})
     return out
+
+
+# ---------- plans built from the registry (tests/generate.py) ----------
+@router.get("/corps")
+def corps():
+    """The corporations a plan can be built for, and whether one exists already."""
+    out = []
+    for f in sorted((REPO / "corps").glob("*.yaml")):
+        try:
+            c = yaml.safe_load(f.read_text()) or {}
+        except yaml.YAMLError:
+            continue
+        out.append({"name": f.stem, "title": c.get("title", f.stem), "fabrics": c.get("fabrics", []),
+                    "has_plan": (TESTS / f.stem / "plan.yaml").exists()})
+    return out
+
+
+class GenBody(BaseModel):
+    corp: str
+
+
+@router.post("/generate")
+async def generate(body: GenBody):
+    """(Re)build tests/<corp>/plan.yaml and inventory.yaml from the fabrics, edges and DCIs of a corporation.
+    Logins already in the plan folder are kept; a new plan copies them from the platform's own folders."""
+    if not NAME.match(body.corp) or not (REPO / "corps" / f"{body.corp}.yaml").exists():
+        raise HTTPException(404, f"No corporation called {body.corp}")
+    if _active:
+        raise HTTPException(409, "A test run is going: build the plan when it has finished")
+    import sys
+    if str(TESTS) not in sys.path:
+        sys.path.insert(0, str(TESTS))
+    import importlib
+    import generate as gen
+    importlib.reload(gen)                 # pick up a newer generate.py without a restart
+    try:
+        return await asyncio.to_thread(gen.write, body.corp)
+    except SystemExit as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/plans/{name}")

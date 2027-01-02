@@ -82,6 +82,9 @@ input.bad{border-color:var(--claret);box-shadow:0 0 0 1px var(--claret)}
     <button type="button" class="btn" id="fabopen">Open</button>
     <button type="button" class="btn" id="fabnew">New fabric</button>
     <a href="/registry.html">Registry</a>
+    <a href="/eos.html">Arista fabric designer</a>
+    <a href="/tests.html">Test centre</a>
+    <a href="/snapshots.html">Snapshots</a>
    </div>
    <div class="tools" id="newbox" hidden>
     <label><span>New fabric name</span><input id="newname" placeholder="DC2" maxlength="20"></label>
@@ -882,12 +885,13 @@ function canon(o){if(Array.isArray(o))return '['+o.map(canon).join(',')+']';if(o
 async function regLoad(){
  try{const r=await fetch('/api/registry',{cache:'no-store'});if(!r.ok)return;const j=await r.json();REG=j.fabrics;DCIMG=[...(j.dcis||[]),...(j.edges||[])].map(d=>d.design&&d.design.mgmt).filter(Boolean)}catch(e){return}
  const cur=slug(S.name),sel=$('fabsel');
- sel.innerHTML=REG.map(f=>`<option value="${esc(f.name)}"${f.name===cur?' selected':''}>${esc(f.title)}${f.design?'':' (no saved design yet)'}</option>`).join('');
- $('copyfrom').innerHTML=REG.filter(f=>f.has_credentials).map(f=>`<option value="${esc(f.name)}">${esc(f.title)}</option>`).join('');
+ sel.innerHTML=REG.map(f=>`<option value="${esc(f.name)}"${f.name===cur?' selected':''}>${esc(f.title)}${f.platform==='eos'?' (Arista: opens the Arista designer)':f.design?'':' (no saved design yet)'}</option>`).join('');
+ $('copyfrom').innerHTML=REG.filter(f=>f.has_credentials&&f.platform!=='eos').map(f=>`<option value="${esc(f.name)}">${esc(f.title)}</option>`).join('');
  render();
 }
 async function openFabric(name){
  const f=(REG||[]).find(x=>x.name===name);if(!f)return;
+ if(f.platform==='eos'){location.href='/eos.html?fabric='+encodeURIComponent(f.name);return}
  if(BASE!==null&&canon(S)!==BASE&&slug(S.name)!==name&&!confirm('The design in this page has changes that are not saved on automation1. Open '+f.title+' anyway?'))return;
  if(!f.design){
   status('fabmsg',`${f.title} has no saved design yet. If this page already shows ${f.title}, use Review changes in Save and deploy (only design.json should be new), then Save. That creates its design.json, and it opens from automation1 from then on.`,'bad');
@@ -1005,5 +1009,7 @@ h?.ready?h.ready(start):start(h?.data??{});
 apiCheck();
 }
 </script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
 </body>
 </html>

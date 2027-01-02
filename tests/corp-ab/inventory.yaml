@@ -1,0 +1,29 @@
+# Corp-AB: DCA, DCB: the devices the tests log in to
+all:
+  children:
+    nxos:
+      hosts:
+        DCA-BGW-01:
+          ansible_host: 10.50.99.163
+        DCA-LEAF-01:
+          ansible_host: 10.50.99.161
+        DCA-LEAF-02:
+          ansible_host: 10.50.99.162
+        DCA-SPINE-01:
+          ansible_host: 10.50.99.151
+        DCB-BGW-01:
+          ansible_host: 10.50.99.183
+        DCB-LEAF-01:
+          ansible_host: 10.50.99.181
+        DCB-LEAF-02:
+          ansible_host: 10.50.99.182
+        DCB-SPINE-01:
+          ansible_host: 10.50.99.171
+        DCI-01:
+          ansible_host: 10.50.99.91
+    asa:
+      hosts:
+        DCB-FW-01:
+          ansible_host: 10.50.99.94
+        FW-01:
+          ansible_host: 10.50.99.93

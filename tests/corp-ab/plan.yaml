@@ -1,0 +1,513 @@
+# Generated from the registry by tests/generate.py: rebuild it after a design change.
+name: corp-ab
+title: 'Corp-AB: DCA, DCB'
+corp: corp-ab
+sites:
+- DCA
+- DCB
+generated: from the registry (tests/generate.py)
+description: 'NX-OS sites are tested up to the border: their anycast gateways exist on every leaf, so a leaf cannot source a ping to a host elsewhere (the reply would land on another leaf); internet and
+  DCI pings run from the borders.'
+steps:
+- id: underlay
+  title: Underlay inside each site
+  checks:
+  - id: dca-bgw-01-ospf
+    name: OSPF neighbors FULL
+    device: DCA-BGW-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.5.0.4
+    describe: 1 FULL
+  - id: dca-leaf-01-ospf
+    name: OSPF neighbors FULL
+    device: DCA-LEAF-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.5.0.0
+    describe: 1 FULL
+  - id: dca-leaf-02-ospf
+    name: OSPF neighbors FULL
+    device: DCA-LEAF-02
+    type: nx_ospf
+    expect:
+      full:
+      - 10.5.0.2
+    describe: 1 FULL
+  - id: dca-spine-01-ospf
+    name: OSPF neighbors FULL
+    device: DCA-SPINE-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.5.0.1
+      - 10.5.0.3
+      - 10.5.0.5
+    describe: 3 FULL
+  - id: dcb-bgw-01-ospf
+    name: OSPF neighbors FULL
+    device: DCB-BGW-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.1.0.4
+    describe: 1 FULL
+  - id: dcb-leaf-01-ospf
+    name: OSPF neighbors FULL
+    device: DCB-LEAF-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.1.0.0
+    describe: 1 FULL
+  - id: dcb-leaf-02-ospf
+    name: OSPF neighbors FULL
+    device: DCB-LEAF-02
+    type: nx_ospf
+    expect:
+      full:
+      - 10.1.0.2
+    describe: 1 FULL
+  - id: dcb-spine-01-ospf
+    name: OSPF neighbors FULL
+    device: DCB-SPINE-01
+    type: nx_ospf
+    expect:
+      full:
+      - 10.1.0.1
+      - 10.1.0.3
+      - 10.1.0.5
+    describe: 3 FULL
+- id: dci
+  title: DCI and reachability between sites
+  checks:
+  - id: dca-bgw-01-tenant-a-172-16-0-1
+    name: 'TENANT-A: eBGP to DCI-01'
+    device: DCA-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.1
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dca-bgw-01-tenant-b-172-16-0-3
+    name: 'TENANT-B: eBGP to DCI-01'
+    device: DCA-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.3
+    describe: Established
+    params:
+      vrf: TENANT-B
+  - id: dcb-bgw-01-tenant-a-172-16-0-5
+    name: 'TENANT-A: eBGP to DCI-01'
+    device: DCB-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.5
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dcb-bgw-01-tenant-b-172-16-0-7
+    name: 'TENANT-B: eBGP to DCI-01'
+    device: DCB-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.7
+    describe: Established
+    params:
+      vrf: TENANT-B
+  - id: dci-01-tenant-a-172-16-0-0
+    name: 'TENANT-A: eBGP to DCA-BGW-01'
+    device: DCI-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.0
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dci-01-tenant-b-172-16-0-2
+    name: 'TENANT-B: eBGP to DCA-BGW-01'
+    device: DCI-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.2
+    describe: Established
+    params:
+      vrf: TENANT-B
+  - id: dci-01-tenant-a-172-16-0-4
+    name: 'TENANT-A: eBGP to DCB-BGW-01'
+    device: DCI-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.4
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dci-01-tenant-b-172-16-0-6
+    name: 'TENANT-B: eBGP to DCB-BGW-01'
+    device: DCI-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.16.0.6
+    describe: Established
+    params:
+      vrf: TENANT-B
+  - id: dca-bgw-01-ping-dcb-bgw-01-tenant-a
+    name: 'TENANT-A: reach DCB-BGW-01 across the DCI'
+    device: DCA-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 172.16.0.4
+      source: 172.16.0.0
+      repeat: 3
+  - id: dca-bgw-01-ping-dcb-bgw-01-tenant-b
+    name: 'TENANT-B: reach DCB-BGW-01 across the DCI'
+    device: DCA-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 172.16.0.6
+      source: 172.16.0.2
+      repeat: 3
+  - id: dcb-bgw-01-ping-dca-bgw-01-tenant-a
+    name: 'TENANT-A: reach DCA-BGW-01 across the DCI'
+    device: DCB-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 172.16.0.0
+      source: 172.16.0.4
+      repeat: 3
+  - id: dcb-bgw-01-ping-dca-bgw-01-tenant-b
+    name: 'TENANT-B: reach DCA-BGW-01 across the DCI'
+    device: DCB-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 172.16.0.2
+      source: 172.16.0.6
+      repeat: 3
+- id: overlay
+  title: EVPN overlay
+  checks:
+  - id: dca-bgw-01-evpn
+    name: EVPN sessions
+    device: DCA-BGW-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.4.0.1
+    describe: 1 Established
+  - id: dca-leaf-01-evpn
+    name: EVPN sessions
+    device: DCA-LEAF-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.4.0.1
+    describe: 1 Established
+  - id: dca-leaf-02-evpn
+    name: EVPN sessions
+    device: DCA-LEAF-02
+    type: nx_evpn
+    expect:
+      established:
+      - 10.4.0.1
+    describe: 1 Established
+  - id: dca-spine-01-evpn
+    name: EVPN sessions
+    device: DCA-SPINE-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.4.0.2
+      - 10.4.0.3
+      - 10.4.0.4
+    describe: 3 Established
+  - id: dca-bgw-01-nve
+    name: NVE peers Up (the other leaves)
+    device: DCA-BGW-01
+    type: nx_nve
+    expect:
+      up:
+      - 10.4.1.1
+      - 10.4.1.2
+    describe: 2 Up
+  - id: dca-leaf-01-nve
+    name: NVE peers Up (the other leaves)
+    device: DCA-LEAF-01
+    type: nx_nve
+    expect:
+      up:
+      - 10.4.1.2
+      - 10.4.1.3
+    describe: 2 Up
+  - id: dca-leaf-02-nve
+    name: NVE peers Up (the other leaves)
+    device: DCA-LEAF-02
+    type: nx_nve
+    expect:
+      up:
+      - 10.4.1.1
+      - 10.4.1.3
+    describe: 2 Up
+  - id: dcb-bgw-01-evpn
+    name: EVPN sessions
+    device: DCB-BGW-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.8.0.1
+    describe: 1 Established
+  - id: dcb-leaf-01-evpn
+    name: EVPN sessions
+    device: DCB-LEAF-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.8.0.1
+    describe: 1 Established
+  - id: dcb-leaf-02-evpn
+    name: EVPN sessions
+    device: DCB-LEAF-02
+    type: nx_evpn
+    expect:
+      established:
+      - 10.8.0.1
+    describe: 1 Established
+  - id: dcb-spine-01-evpn
+    name: EVPN sessions
+    device: DCB-SPINE-01
+    type: nx_evpn
+    expect:
+      established:
+      - 10.8.0.2
+      - 10.8.0.3
+      - 10.8.0.4
+    describe: 3 Established
+  - id: dcb-bgw-01-nve
+    name: NVE peers Up (the other leaves)
+    device: DCB-BGW-01
+    type: nx_nve
+    expect:
+      up:
+      - 10.8.1.1
+      - 10.8.1.2
+    describe: 2 Up
+  - id: dcb-leaf-01-nve
+    name: NVE peers Up (the other leaves)
+    device: DCB-LEAF-01
+    type: nx_nve
+    expect:
+      up:
+      - 10.8.1.2
+      - 10.8.1.3
+    describe: 2 Up
+  - id: dcb-leaf-02-nve
+    name: NVE peers Up (the other leaves)
+    device: DCB-LEAF-02
+    type: nx_nve
+    expect:
+      up:
+      - 10.8.1.1
+      - 10.8.1.3
+    describe: 2 Up
+- id: firewall
+  title: Firewalls and edges
+  checks:
+  - id: fw-01-bgp
+    name: BGP to DCA-BGW-01, one per tenant
+    device: FW-01
+    type: asa_bgp
+    expect:
+      established:
+      - 172.20.0.1
+      - 172.20.0.5
+    describe: 2 up
+  - id: fw-01-track
+    name: Internet health check
+    device: FW-01
+    type: asa_track
+    expect:
+      state: Up
+    describe: Reachability is Up
+    params:
+      track: 10
+  - id: dca-bgw-01-tenant-a-fw
+    name: 'TENANT-A: eBGP to FW-01'
+    device: DCA-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.20.0.2
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dca-bgw-01-tenant-b-fw
+    name: 'TENANT-B: eBGP to FW-01'
+    device: DCA-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.20.0.6
+    describe: Established
+    params:
+      vrf: TENANT-B
+  - id: dcb-fw-01-bgp
+    name: BGP to DCB-BGW-01, one per tenant
+    device: DCB-FW-01
+    type: asa_bgp
+    expect:
+      established:
+      - 172.20.1.1
+      - 172.20.1.5
+    describe: 2 up
+  - id: dcb-fw-01-track
+    name: Internet health check
+    device: DCB-FW-01
+    type: asa_track
+    expect:
+      state: Up
+    describe: Reachability is Up
+    params:
+      track: 10
+  - id: dcb-bgw-01-tenant-a-fw
+    name: 'TENANT-A: eBGP to DCB-FW-01'
+    device: DCB-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.20.1.2
+    describe: Established
+    params:
+      vrf: TENANT-A
+  - id: dcb-bgw-01-tenant-b-fw
+    name: 'TENANT-B: eBGP to DCB-FW-01'
+    device: DCB-BGW-01
+    type: nx_bgp_vrf
+    expect:
+      established:
+      - 172.20.1.6
+    describe: Established
+    params:
+      vrf: TENANT-B
+- id: routes
+  title: Tenant routes
+  checks:
+  - id: dca-bgw-01-tenant-a-default
+    name: 'TENANT-A: default route'
+    device: DCA-BGW-01
+    type: nx_route
+    expect:
+      via: 172.20.0.2
+    describe: via 172.20.0.2 (the firewall)
+    params:
+      vrf: TENANT-A
+      prefix: 0.0.0.0/0
+  - id: dca-bgw-01-tenant-b-default
+    name: 'TENANT-B: default route'
+    device: DCA-BGW-01
+    type: nx_route
+    expect:
+      via: 172.20.0.6
+    describe: via 172.20.0.6 (the firewall)
+    params:
+      vrf: TENANT-B
+      prefix: 0.0.0.0/0
+  - id: dcb-bgw-01-tenant-a-default
+    name: 'TENANT-A: default route'
+    device: DCB-BGW-01
+    type: nx_route
+    expect:
+      via: null
+    describe: present
+    params:
+      vrf: TENANT-A
+      prefix: 0.0.0.0/0
+    why: A standby site may use the other site's firewall while the primary is up
+  - id: dcb-bgw-01-tenant-b-default
+    name: 'TENANT-B: default route'
+    device: DCB-BGW-01
+    type: nx_route
+    expect:
+      via: null
+    describe: present
+    params:
+      vrf: TENANT-B
+      prefix: 0.0.0.0/0
+    why: A standby site may use the other site's firewall while the primary is up
+- id: traffic
+  title: Traffic between tenants, sites and the internet
+  checks:
+  - id: dca-bgw-01-tenant-a-internet
+    name: TENANT-A to the internet
+    device: DCA-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 8.8.8.8
+      source: 192.168.11.1
+      repeat: 5
+  - id: dca-bgw-01-tenant-b-internet
+    name: TENANT-B to the internet
+    device: DCA-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 8.8.8.8
+      source: 192.168.31.1
+      repeat: 5
+  - id: dcb-bgw-01-tenant-a-internet
+    name: TENANT-A to the internet
+    device: DCB-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-A
+      target: 8.8.8.8
+      source: 192.168.110.1
+      repeat: 5
+  - id: dcb-bgw-01-tenant-b-internet
+    name: TENANT-B to the internet
+    device: DCB-BGW-01
+    type: nx_ping
+    expect:
+      result: reply
+    describe: replies
+    params:
+      vrf: TENANT-B
+      target: 8.8.8.8
+      source: 192.168.130.1
+      repeat: 5

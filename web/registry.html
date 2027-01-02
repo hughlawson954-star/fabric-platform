@@ -48,7 +48,7 @@ pre.cmd{background:var(--bg);border:1px solid var(--line);border-radius:6px;padd
 <header class="band">
  <div class="wrap">
   <h1>Fabric registry</h1>
-  <p class="muted" style="margin:.3em 0 0">Every fabric on automation1, with its switches, addresses and numbers, read from the fabric files in Git. Nothing here is stored separately, so it is always up to date. <a href="/">Fabric designer</a> · <a href="/ops.html">Operations</a> · <a href="/dci.html">DCI</a> · <a href="/edge.html">Edge</a></p>
+  <p class="muted" style="margin:.3em 0 0">Every fabric on automation1, with its switches, addresses and numbers, read from the fabric files in Git. Nothing here is stored separately, so it is always up to date.</p>
   <div class="err" id="error" hidden></div>
  </div>
 </header>
@@ -156,7 +156,8 @@ function render(){
    +`<td><button type="button" class="btn danger" data-del="fabrics/${esc(f.name)}">Delete...</button></td></tr>`}).join('')+'</tbody>';
  const title=n=>(F.find(f=>f.name===n)||{}).title||n;
  $('dcitab').innerHTML='<thead><tr><th>DCI</th><th>Joins</th><th>Method</th><th>DCI switch</th><th>Link pool</th><th>BGP AS</th><th></th></tr></thead><tbody>'
-  +(D.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(title(g.fa))}-${esc(title(g.fb))} DCI</b><br><span class="muted">dci/${esc(x.name)}</span></td><td>${esc(title(g.fa))} and ${esc(title(g.fb))}</td><td>${esc(g.mode||'-')}</td><td>${esc(g.core||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.asn||'-')}</td><td><button type="button" class="btn danger" data-del="dci/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="7" class="muted">No DCIs.</td></tr>')+'</tbody>';
+  +(D.map(x=>{const g=x.design||{};if(g.kind==='multisite')return `<tr><td><b>${esc(g.name)}</b><br><span class="muted">dci/${esc(x.name)}</span></td><td>${(g.sites||[]).map(n=>esc(title(n))).join(', ')}</td><td>Multi-site (Arista)</td><td>${esc((g.routers||[]).join(', '))} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.asn||'-')}</td><td><button type="button" class="btn danger" data-del="dci/${esc(x.name)}">Delete...</button></td></tr>`;
+   return `<tr><td><b>${esc(title(g.fa))}-${esc(title(g.fb))} DCI</b><br><span class="muted">dci/${esc(x.name)}</span></td><td>${esc(title(g.fa))} and ${esc(title(g.fb))}</td><td>${esc(g.mode||'-')}</td><td>${esc(g.core||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.asn||'-')}</td><td><button type="button" class="btn danger" data-del="dci/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="7" class="muted">No DCIs.</td></tr>')+'</tbody>';
  $('edgetab').innerHTML='<thead><tr><th>Edge</th><th>Fabric</th><th>Border</th><th>Firewall</th><th>Link pool</th><th>Firewall AS</th><th>Outside</th><th></th></tr></thead><tbody>'
   +(E.map(x=>{const g=x.design||{};return `<tr><td><b>${esc(g.name||x.name)}</b><br><span class="muted">edge/${esc(x.name)}</span></td><td>${esc(title(g.fabric))}</td><td>${esc(g.border||'-')} ${esc(g.bport||'')}</td><td>${esc(g.fw||'-')} <span class="mono">${esc(g.mgmt||'')}</span></td><td class="mono">${esc(g.pool||'-')}</td><td>${esc(g.fw_asn||'-')}</td><td>${g.omode==='static'?esc(g.oip):'DHCP (GNS3 NAT)'}</td><td><button type="button" class="btn danger" data-del="edge/${esc(x.name)}">Delete...</button></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No edges.</td></tr>')+'</tbody>';
  corps();
@@ -166,7 +167,7 @@ function render(){
 let C=[],CEDIT=null;
 function corpIncludes(sites){
  const t=n=>(F.find(f=>f.name===n)||{}).title||n,set=new Set(sites);
- const d=D.filter(x=>x.design&&set.has(x.design.fa)&&set.has(x.design.fb)).map(x=>`${t(x.design.fa)}-${t(x.design.fb)} DCI`);
+ const d=D.filter(x=>x.design&&(x.design.kind==='multisite'?(x.design.sites||[]).some(n=>set.has(n)):set.has(x.design.fa)&&set.has(x.design.fb))).map(x=>x.design.kind==='multisite'?x.design.name:`${t(x.design.fa)}-${t(x.design.fb)} DCI`);
  const e=E.filter(x=>x.design&&set.has(x.design.fabric)).map(x=>`${t(x.design.fabric)} edge (${x.design.fw||'firewall'})`);
  return [...d,...e];
 }
@@ -282,5 +283,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(
 load();
 }
 </script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
 </body>
 </html>

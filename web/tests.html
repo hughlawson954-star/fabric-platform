@@ -62,10 +62,20 @@ tr.clickable:hover td{background:color-mix(in srgb,var(--card) 60%,var(--line))}
 <header class="band">
  <div class="wrap">
   <h1>Test centre</h1>
-  <p class="muted" style="margin:.3em 0 0">Runs a test plan against the live lab through Ansible (eAPI for Arista, SSH for the firewalls) and checks every answer against the design. Read-only: nothing on the devices changes. <span id="nav"></span></p>
+  <p class="muted" style="margin:.3em 0 0">Runs a test plan against the live lab through Ansible (eAPI for Arista, SSH for the firewalls) and checks every answer against the design. Read-only: nothing on the devices changes.</p>
   <div class="err" id="error" hidden></div>
  </div>
 </header>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Build a plan from the registry</h2>
+  <div class="panel">
+   <p class="muted" style="margin-top:0">A corporation's plan is built from its sites, edges and DCIs as the designers saved them, Arista and Cisco alike. Build it again after any design change. Logins already in the plan are kept; a new plan copies them from the platform (the encrypted vaults included).</p>
+   <div class="row"><label for="corp" class="muted">Corporation</label><select id="corp"></select><button type="button" class="btn fill" id="gen">Build plan</button><span class="muted" id="geninfo" aria-live="polite"></span></div>
+  </div>
+ </div>
+</section>
 
 <section class="band" style="padding-top:0">
  <div class="wrap">
@@ -125,8 +135,6 @@ tr.clickable:hover td{background:color-mix(in srgb,var(--card) 60%,var(--line))}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PLATFORM=location.port==='8001'?`${location.protocol}//${location.hostname}:8000`:'';
-$('nav').innerHTML=[['/','Fabric designer'],['/ops.html','Operations'],['/registry.html','Registry'],['/dci.html','DCI'],['/edge.html','Edge']]
-  .map(([h,t])=>`<a href="${PLATFORM}${h}">${t}</a>`).join(' · ');
 let plans=[],current=null,shown=null,timer=null,t0=0;
 
 async function api(path,opt){
@@ -140,6 +148,18 @@ function clearErr(){$('error').hidden=true}
 function when(iso){if(!iso)return'';const d=new Date(iso);return d.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}
 function dur(a,b){if(!a||!b)return'';const s=Math.round((new Date(b)-new Date(a))/1000);return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`}
 
+async function loadCorps(){
+  try{const c=await api('/corps');$('corp').innerHTML=c.map(x=>`<option value="${esc(x.name)}">${esc(x.title)} (${x.fabrics.length} site${x.fabrics.length===1?'':'s'})${x.has_plan?' · has a plan':''}</option>`).join('')||'<option value="">(no corporations: make one on the Registry page)</option>'}
+  catch(e){$('corp').innerHTML='<option value="">(could not read the corporations)</option>'}
+}
+$('gen').addEventListener('click',async()=>{
+  const c=$('corp').value;if(!c)return;$('gen').disabled=true;$('geninfo').textContent='Building...';
+  try{const r=await api('/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({corp:c})});
+    $('geninfo').textContent=`Built tests/${r.plan}: ${r.checks} checks (${Object.entries(r.steps).map(([k,v])=>k+' '+v).join(', ')}) on ${Object.values(r.devices).reduce((a,b)=>a+b,0)} devices`+(r.created.length?`; copied the logins (${r.created.length} files)`:'')+'. Commit tests/'+r.plan+' to keep it.';
+    await loadCorps();$('corp').value=c;await loadPlans();$('plan').value=r.plan;await pickPlan()}
+  catch(e){$('geninfo').textContent='Could not build it: '+e.message}
+  finally{$('gen').disabled=false}
+});
 async function loadPlans(){
   plans=await api('/plans');
   $('plan').innerHTML=plans.map(p=>`<option value="${esc(p.name)}">${esc(p.title)}</option>`).join('');
@@ -154,6 +174,7 @@ async function pickPlan(){
   $('planinfo').textContent=`${p.devices} devices · sites ${p.sites.join(', ')||'-'}`;
   $('plandesc').textContent=p.description||'';
   $('novault').hidden=p.has_vault;$('vaultpath').textContent=`tests/${p.name}/group_vars/all/vault.yaml`;
+  if(p.generated)$('planinfo').textContent+=' · built from the registry';
   const full=await api('/plans/'+encodeURIComponent(p.name));
   $('steps').innerHTML=full.steps.map(s=>`<li><label><input type="checkbox" value="${esc(s.id)}" checked><span><b>${esc(s.title)}</b> <span class="muted">${s.checks.length} checks</span></span></label>
     <details><summary>Checks</summary><div class="scroll"><table><tr><th>Device</th><th>Check</th><th>Expect</th><th>Command</th></tr>${s.checks.map(c=>`<tr><td>${esc(c.device)}</td><td>${esc(c.name)}</td><td>${esc(c.describe)}</td><td class="mono">${esc(c.cmd)}</td></tr>`).join('')}</table></div></details></li>`).join('');
@@ -236,7 +257,9 @@ $('plan').addEventListener('change',()=>pickPlan().catch(fail));
 $('runsel').addEventListener('click',start);
 $('all').addEventListener('click',()=>$('steps').querySelectorAll('input').forEach(i=>i.checked=true));
 $('none').addEventListener('click',()=>$('steps').querySelectorAll('input').forEach(i=>i.checked=false));
-loadPlans().catch(fail);
+loadCorps();loadPlans().catch(fail);
 </script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
 </body>
 </html>

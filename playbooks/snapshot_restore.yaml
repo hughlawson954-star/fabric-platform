@@ -1,0 +1,82 @@
+# Puts a configuration snapshot back on one device. Started by the snapshots page (API), which passes:
+#   --limit <device>  -e snap_file=<a clean copy of the snapshot on automation1>
+#                     -e snap_platform=eos|nxos|asa  -e snap_checkpoint=<NX-OS checkpoint file on bootflash>
+# Dry run (--check): shows what would change and changes nothing.
+#   EOS:   the whole running config is replaced in a config session (rollback clean-config + the snapshot);
+#          the dry run shows the session's difference and aborts it. All or nothing.
+#   NX-OS: rollback to the checkpoint file the switch saved with the snapshot (NX-OS's own atomic rollback);
+#          the dry run shows the rollback patch.
+#   ASA:   the snapshot's lines missing from the firewall are added. The ASA has no atomic config replace,
+#          so lines on the firewall that the snapshot lacks are listed for you to remove, not removed.
+- name: Restore a configuration snapshot
+  hosts: all
+  gather_facts: false
+  diff: true
+  tasks:
+    - name: Exactly one device, and a snapshot to restore
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - snap_platform in ['eos', 'nxos', 'asa']
+          - snap_file is defined
+        fail_msg: "Run this for one device at a time, from the snapshots page"
+        quiet: true
+
+    # ---------- Arista EOS ----------
+    - name: EOS - replace the running config with the snapshot
+      arista.eos.eos_config:
+        src: "{{ snap_file }}"
+        replace: config
+      register: eos_res
+      when: snap_platform == 'eos'
+
+    - name: EOS - save
+      arista.eos.eos_command:
+        commands: copy running-config startup-config
+      when: snap_platform == 'eos' and eos_res.changed and not ansible_check_mode
+
+    # ---------- Cisco NX-OS ----------
+    - name: NX-OS - what the rollback would change
+      cisco.nxos.nxos_command:
+        commands: "show diff rollback-patch running-config file bootflash:{{ snap_checkpoint }}"
+      register: nx_diff
+      when: snap_platform == 'nxos'
+
+    - name: NX-OS - rollback patch (dry run = what would be applied)
+      ansible.builtin.debug:
+        msg: "{{ nx_diff.stdout_lines[0] | default([]) }}"
+      when: snap_platform == 'nxos'
+
+    - name: NX-OS - roll back to the checkpoint
+      cisco.nxos.nxos_rollback:
+        rollback_to: "{{ snap_checkpoint }}"
+      when: snap_platform == 'nxos' and not ansible_check_mode
+
+    - name: NX-OS - save
+      cisco.nxos.nxos_command:
+        commands: copy running-config startup-config
+      when: snap_platform == 'nxos' and not ansible_check_mode
+
+    # ---------- Cisco ASA ----------
+    - name: ASA - current running config
+      cisco.asa.asa_command:
+        commands: show running-config
+      register: asa_run
+      when: snap_platform == 'asa'
+
+    - name: ASA - add the snapshot's lines that are missing
+      cisco.asa.asa_config:
+        src: "{{ snap_file }}"
+      register: asa_res
+      when: snap_platform == 'asa'
+
+    - name: ASA - lines on the firewall that the snapshot does not have (NOT removed; remove by hand if wanted)
+      ansible.builtin.debug:
+        msg: "{{ (asa_run.stdout[0].splitlines() | map('trim') | reject('match', '^(:|Cryptochecksum|ASA Version|!|$)') | list)
+                 | difference(lookup('ansible.builtin.file', snap_file).splitlines() | map('trim') | list) or 'none' }}"
+      when: snap_platform == 'asa'
+
+    - name: ASA - save
+      cisco.asa.asa_command:
+        commands: write memory
+      when: snap_platform == 'asa' and asa_res.changed and not ansible_check_mode

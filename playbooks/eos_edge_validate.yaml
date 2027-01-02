@@ -1,0 +1,103 @@
+# Usage: ansible-playbook -i edge/<name>/inventory.yaml playbooks/eos_edge_validate.yaml
+# Checks an edge on an Arista fabric: each tenant's eBGP session from the leaf to the firewall and the
+# default route it brings, a ping to the internet from each tenant's gateway, and the firewall's
+# outside address, health check and BGP. Read-only.
+- name: Check the edge from the firewall's leaf
+  hosts: "*_borders"
+  gather_facts: false
+
+  tasks:
+    - name: Read each tenant VRF's BGP summary and default route
+      arista.eos.eos_command:
+        commands:
+          - {command: "show ip bgp summary vrf {{ item.vrf }}", output: json}
+          - {command: "show ip route vrf {{ item.vrf }} 0.0.0.0/0", output: json}
+      loop: "{{ edge_links }}"
+      loop_control:
+        label: "{{ item.vrf }}"
+      register: rd
+
+    - name: Each session is Established and brings the default route
+      ansible.builtin.assert:
+        that:
+          - peer.peerState | default('') == 'Established'
+          - (r.stdout[1].vrfs[r.item.vrf].routes | default({})) | length > 0
+        success_msg: "{{ r.item.vrf }} -> {{ r.item.peer }} ({{ r.item.peer_ip }}): Established, default route present"
+        fail_msg: "{{ r.item.vrf }} -> {{ r.item.peer }} ({{ r.item.peer_ip }}): {{ peer.peerState | default('no session') }}, {{ 'a' if (r.stdout[1].vrfs[r.item.vrf].routes | default({})) else 'no' }} default route"
+        quiet: true
+      vars:
+        peer: "{{ r.stdout[0].vrfs[r.item.vrf].peers[r.item.peer_ip] | default({}) }}"
+      loop: "{{ rd.results }}"
+      loop_control:
+        loop_var: r
+        label: "{{ r.item.vrf }}"
+
+    - name: Sessions
+      ansible.builtin.debug:
+        msg: "{{ rd.results | map(attribute='item') | map(attribute='vrf') | map('regex_replace', '^(.*)$', '\\1 -> ' ~ edge_links[0].peer ~ ': Established, default route present') | list }}"
+
+- name: Ping the internet from each tenant's gateway
+  hosts: "*_tenant_leaves"
+  gather_facts: false
+
+  tasks:
+    - name: Ping the test address from the tenant gateway
+      arista.eos.eos_command:
+        commands: "ping vrf {{ item.vrf }} {{ edge.test_ip }} source {{ item.source }} repeat 3"
+      loop: "{{ edge_pings | default([]) }}"
+      loop_control:
+        label: "{{ item.vrf }} from {{ item.source }}"
+      register: pings
+
+    - name: Internet reachable from each tenant allowed out
+      ansible.builtin.assert:
+        that: p.stdout[0] is search(' [1-9]\d* received')
+        success_msg: "{{ p.item.vrf }}: {{ p.stdout[0] | regex_search('\\d+ packets transmitted.*loss') }}"
+        fail_msg: "{{ p.item.vrf }}: no reply from {{ edge.test_ip }} - check the firewall's outside address, NAT and access list"
+        quiet: true
+      loop: "{{ pings.results }}"
+      loop_control:
+        loop_var: p
+        label: "{{ p.item.vrf }}"
+
+    - name: Internet from each tenant
+      ansible.builtin.debug:
+        msg: "{{ pings.results | map(attribute='item') | map(attribute='vrf') | zip(pings.results | map(attribute='stdout') | map('first') | map('regex_search', 'rtt min/avg/max/mdev = [\\d./]+ ms')) | map('join', ': ') | list }}"
+
+- name: Check the firewall
+  hosts: "*_firewalls"
+  gather_facts: false
+
+  tasks:
+    - name: Read the firewall
+      cisco.asa.asa_command:
+        commands:
+          - show interface ip brief
+          - show bgp summary
+          - show route 0.0.0.0
+          - show track 10
+      register: fw
+
+    - name: The outside interface has an address
+      ansible.builtin.assert:
+        that: fw.stdout[0] is search(outside_port ~ '\s+\d+\.\d+\.\d+\.\d+')
+        success_msg: "{{ outside_port }}: {{ fw.stdout[0] | regex_search(outside_port ~ '\\s+\\S+') }}"
+        fail_msg: "{{ outside_port }} has no address: check the GNS3 NAT cable and DHCP"
+
+    - name: The internet health check is up and there is a default route
+      ansible.builtin.assert:
+        that:
+          - not track_ip | default('') or fw.stdout[3] is search('Reachability is Up')
+          - fw.stdout[2] is search('0.0.0.0 0.0.0.0')
+        success_msg: "Health check to {{ track_ip | default('-') }} up, default route present"
+        fail_msg: "The internet health check or the default route is missing: without them the leaf gets no default route"
+
+    - name: eBGP to the leaf in every tenant VRF
+      ansible.builtin.assert:
+        that: fw.stdout[1] is search('(?m)^' ~ (item.peer_ip | regex_escape) ~ '\s.*\s\d+\s*$')
+        success_msg: "{{ item.nameif }}: {{ item.peer_ip }} up"
+        fail_msg: "{{ item.nameif }}: the session to {{ item.peer }} ({{ item.peer_ip }}) is not up"
+        quiet: true
+      loop: "{{ edge_links }}"
+      loop_control:
+        label: "{{ item.nameif }} -> {{ item.peer_ip }}"

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration snapshots</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4ebe7);--teal:light-dark(#0d7680,#4fb8c1);--claret:light-dark(#990f3d,#e2668f);--amber:light-dark(#a15c00,#f0a43a);--card:light-dark(#fff6f3,#261c18);--line:light-dark(#e8bfb4,#4a3832);--soft:light-dark(#6b5a55,#b9a7a1);--add:light-dark(#dff3e4,#1f3a27);--del:light-dark(#fbe0e0,#44211f)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,2.4vw,32px);padding-inline:max(4vw,16px)}
+.alt{background:var(--card)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}
+h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
+h3{font-size:18px;margin:18px 0 8px}
+a{color:var(--teal);font-weight:600}
+header p,.lead{color:var(--soft);max-width:78ch;margin:.4em 0 12px}
+.links{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap}
+.links a{text-decoration:none}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.alt input,.alt select{background:var(--bg)}
+input[type=checkbox]{width:auto;min-height:0}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:600}
+label span{display:block;margin-bottom:3px}
+.btn{min-height:40px;padding:6px 12px;border:1px solid var(--teal);border-radius:6px;background:transparent;color:var(--teal);font-weight:600;cursor:pointer}
+.btn.fill{background:var(--teal);color:#fff}
+.btn.small{min-height:32px;padding:2px 8px;font-size:13px}
+.btn.danger{border-color:var(--claret);color:var(--claret)}
+.btn.danger.fill{background:var(--claret);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.note{font-size:13px;color:var(--soft);margin:4px 0 0}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 10px 6px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:5px 10px 5px 0;font-variant-numeric:tabular-nums;vertical-align:top}
+tr.sel td{background:light-dark(#ffd3c7,#3a2a24)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;line-height:1.45;max-height:560px;overflow:auto;margin:0;white-space:pre}
+.alt pre{background:var(--bg)}
+pre .a{background:var(--add);display:block}pre .d{background:var(--del);display:block}pre .h{color:var(--soft);display:block}
+.status{font-size:14px;font-weight:600}.status.good{color:var(--teal)}.status.bad{color:var(--claret)}
+.plus{color:var(--teal);font-weight:600}.minus{color:var(--claret);font-weight:600}.muted{color:var(--soft)}
+.tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--soft)}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+.warn{border:1px solid var(--amber);color:var(--amber);border-radius:6px;padding:8px 10px;font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>Configuration snapshots</h1>
+  <p>Save each device's running configuration, see what changed between saves, and put one back. A snapshot is also taken of every device a deploy is about to change. Snapshots stay on automation1, outside Git; passwords, keys and communities are masked on this page.</p>
+  <nav class="links"><a href="#take">Take</a><a href="#history">History</a></nav>
+ </div>
+</header>
+
+<section class="band alt" id="take">
+ <div class="wrap">
+  <h2>Take snapshots</h2>
+  <div class="row">
+   <label style="flex:1 1 220px"><span>Corporation</span><select id="corp"></select></label>
+   <label style="flex:1 1 240px"><span>Site or DCI</span><select id="scope"></select></label>
+   <label style="flex:2 1 320px"><span>Reason (shown in the history)</span><input id="reason" placeholder="before changing the tenant policy"></label>
+  </div>
+  <div class="scroll" style="margin-top:12px"><table id="devtab"></table></div>
+  <div class="row" style="margin-top:10px">
+   <button type="button" class="btn fill" id="takesel">Snapshot ticked devices</button>
+   <button type="button" class="btn" id="takeall">Snapshot all shown</button>
+   <span class="status" id="takemsg" role="status"></span>
+  </div>
+  <ul id="takeres" class="note"></ul>
+ </div>
+</section>
+
+<section class="band" id="history">
+ <div class="wrap">
+  <h2>History</h2>
+  <div class="row">
+   <label style="flex:0 1 280px"><span>Device</span><select id="hdev"></select></label>
+   <span class="note" id="hcount"></span>
+  </div>
+  <div class="scroll" style="margin-top:10px"><table id="histab"></table></div>
+
+  <div class="panel" id="viewer" hidden>
+   <div class="row" style="justify-content:space-between;align-items:center">
+    <h3 id="vtitle" style="margin:0"></h3>
+    <div class="row">
+     <label style="flex:0 1 260px"><span>Compare with</span><select id="vagainst"></select></label>
+     <button type="button" class="btn" id="vclose">Close</button>
+    </div>
+   </div>
+   <p class="note" id="vnote"></p>
+   <pre id="vtext" style="margin-top:8px"></pre>
+  </div>
+
+  <div class="panel" id="restore" hidden>
+   <h3 id="rtitle" style="margin-top:0"></h3>
+   <p class="note" id="rhow"></p>
+   <div class="row" style="margin-top:8px">
+    <button type="button" class="btn" id="rdry">Dry run</button>
+    <button type="button" class="btn danger fill" id="rgo" disabled>Restore</button>
+    <button type="button" class="btn" id="rclose">Close</button>
+   </div>
+   <div class="warn" id="rconfirm" hidden style="margin-top:10px">
+    <p id="rconfirmtext" style="margin:0 0 8px"></p>
+    <div class="row"><button type="button" class="btn danger fill" id="ryes">Restore now</button><button type="button" class="btn" id="rno">Cancel</button></div>
+   </div>
+   <p class="status" id="rmsg" role="status"></p>
+   <pre id="rout" style="min-height:100px;margin-top:8px"></pre>
+  </div>
+ </div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const status=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='status'+(c?' '+c:'')};
+async function errText(r){try{const j=await r.json();return typeof j.detail==='string'?j.detail:JSON.stringify(j.detail)}catch(e){return 'HTTP '+r.status}}
+const when=iso=>{if(!iso)return '-';const d=new Date(iso);return d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit'})};
+const delta=d=>d?(d.added||d.removed?`<span class="plus">+${d.added}</span> <span class="minus">−${d.removed}</span>`:'<span class="muted">no change</span>'):'<span class="muted">first</span>';
+const PLAT={eos:'Arista EOS',nxos:'Cisco NX-OS',asa:'Cisco ASA'};
+const HOW={eos:'Arista EOS: the whole running config is replaced with the snapshot in a config session, all or nothing. The dry run shows exactly what would change and then aborts the session.',
+ nxos:'Cisco NX-OS: the switch rolls back to the checkpoint it saved with this snapshot (NX-OS\'s own atomic rollback). The dry run shows the rollback patch.',
+ asa:'Cisco ASA: lines in the snapshot that the firewall lacks are added. The ASA cannot replace its config in one step, so lines on the firewall that the snapshot does not have are listed, not removed: remove those by hand if you want an exact match.'};
+let DEV=[],HIST=[],RUN=false,CUR=null,RSNAP=null,DRYOK=false;
+
+// A site = its fabric's switches and its edge's firewall; a DCI is its own group
+let TITLES={},CORPS=[],DCISITES={};
+// A corporation's devices: its sites' switches and firewalls, and the DCIs that join its sites
+function inCorp(site){
+ const c=CORPS.find(x=>x.name===$('corp').value);if(!c)return true;
+ return c.fabrics.includes(site)||(DCISITES[site]||[]).some(f=>c.fabrics.includes(f));
+}
+const CDEV=()=>DEV.filter(d=>inCorp(d.site));
+function groups(){
+ const g=new Map();
+ for(const d of CDEV()){const k='site:'+d.site;if(!g.has(k))g.set(k,{key:k,label:(d.group.startsWith('dci:')?'DCI ':'Site ')+(TITLES[d.site]||d.site),n:0});g.get(k).n++}
+ return [...g.values()].sort((a,b)=>a.label.localeCompare(b.label));
+}
+function shown(){const s=$('scope').value;return CDEV().filter(d=>s==='all'||'site:'+d.site===s)}
+function fillScope(){
+ const cur=$('scope').value||'all';
+ const c=CORPS.find(x=>x.name===$('corp').value);
+ $('scope').innerHTML=`<option value="all">${c?'All of '+esc(c.title):'All devices'} (${CDEV().length})</option>`+groups().map(g=>`<option value="${esc(g.key)}">${esc(g.label)} (${g.n})</option>`).join('');
+ $('scope').value=[...$('scope').options].some(o=>o.value===cur)?cur:'all';
+ const hd=$('hdev').value;
+ $('hdev').innerHTML='<option value="">All devices</option>'+CDEV().map(d=>`<option>${esc(d.name)}</option>`).join('');
+ $('hdev').value=[...$('hdev').options].some(o=>o.value===hd)?hd:'';
+}
+function drawDevices(){
+ const rows=shown();
+ $('devtab').innerHTML='<thead><tr><th><input type="checkbox" id="all" aria-label="Tick all"></th><th>Device</th><th>Site</th><th>Platform</th><th>Management</th><th>Last snapshot</th><th>Lines</th><th>Change since the one before</th></tr></thead><tbody>'+
+  rows.map(d=>{const l=d.latest;return `<tr><td><input type="checkbox" data-dev="${esc(d.name)}" aria-label="Tick ${esc(d.name)}"></td><td><b>${esc(d.name)}</b></td><td>${esc(TITLES[d.site]||d.site)}</td><td>${esc(PLAT[d.platform]||d.platform)}</td><td>${esc(d.mgmt)}</td>`+
+   `<td>${l?esc(when(l.taken_at))+` <span class="tag">${esc(l.by)}</span>`:'<span class="muted">never</span>'}</td><td>${l?l.lines:'-'}</td><td>${l?delta(l.delta):'-'}</td></tr>`}).join('')+'</tbody>';
+ $('all').addEventListener('change',e=>document.querySelectorAll('#devtab [data-dev]').forEach(c=>c.checked=e.target.checked));
+}
+function drawHistory(){
+ const dev=$('hdev').value,rows=HIST.filter(h=>(dev?h.device===dev:inCorp(h.site)));
+ $('hcount').textContent=`${rows.length} snapshot${rows.length===1?'':'s'}`;
+ $('histab').innerHTML='<thead><tr><th>Taken</th><th>Device</th><th>Site</th><th>Why</th><th>Lines</th><th>Change since the one before</th><th></th></tr></thead><tbody>'+
+  (rows.map(h=>`<tr data-row="${esc(h.device)}/${esc(h.id)}"${CUR&&CUR.device===h.device&&CUR.id===h.id?' class="sel"':''}><td>${esc(when(h.taken_at))}</td><td><b>${esc(h.device)}</b><br><span class="muted">${esc(PLAT[h.platform]||'')}</span></td><td>${esc(TITLES[h.site]||h.site)}</td>`+
+   `<td>${esc(h.reason)} <span class="tag">${esc(h.by)}</span>${h.platform==='nxos'&&!h.checkpoint?' <span class="tag" title="'+esc(h.checkpoint_error||'')+'">no checkpoint: cannot restore</span>':''}</td><td>${h.lines}</td><td>${delta(h.delta)}</td>`+
+   `<td style="white-space:nowrap"><button type="button" class="btn small" data-act="view">View</button> <button type="button" class="btn small" data-act="diff"${h.previous?'':' disabled'}>Changes</button> <button type="button" class="btn small danger" data-act="restore">Restore…</button> <button type="button" class="btn small" data-act="del" aria-label="Delete this snapshot">✕</button></td></tr>`).join('')
+  ||'<tr><td colspan="7" class="muted">No snapshots yet: take one above.</td></tr>')+'</tbody>';
+}
+async function load(){
+ const [a,b]=await Promise.all([fetch('/api/snapshots/devices',{cache:'no-store'}),fetch('/api/snapshots',{cache:'no-store'})]);
+ if(!a.ok||!b.ok){status('takemsg','Could not read the snapshots from automation1: '+(a.ok?await errText(b):await errText(a)),'bad');return}
+ DEV=(await a.json()).devices;HIST=(await b.json()).snapshots;
+ try{const r=await fetch('/api/registry',{cache:'no-store'});if(r.ok){const j=await r.json();TITLES=Object.fromEntries([...(j.fabrics||[]).map(f=>[f.name,f.title]),...(j.dcis||[]).map(x=>[x.name,(x.design&&x.design.name)||x.name])]);
+  CORPS=j.corps||[];DCISITES=Object.fromEntries((j.dcis||[]).map(x=>[x.name,x.design?(x.design.kind==='multisite'?x.design.sites||[]:[x.design.fa,x.design.fb]):[]]))}}catch(e){}
+ const cc=$('corp').value||(()=>{try{return localStorage.getItem('snapCorp')||''}catch(e){return ''}})();
+ $('corp').innerHTML='<option value="">All corporations</option>'+CORPS.map(c=>`<option value="${esc(c.name)}">${esc(c.title)}</option>`).join('');
+ $('corp').value=CORPS.some(c=>c.name===cc)?cc:'';
+ fillScope();drawDevices();drawHistory();
+}
+async function take(names){
+ if(RUN||!names.length)return;RUN=true;['takesel','takeall'].forEach(i=>$(i).disabled=true);
+ status('takemsg',`Reading ${names.length} device${names.length===1?'':'s'}... (about 10 s each site)`);$('takeres').innerHTML='';
+ try{
+  const r=await fetch('/api/snapshots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({devices:names,reason:$('reason').value})});
+  if(!r.ok){status('takemsg',await errText(r),'bad');return}
+  const res=(await r.json()).results,ok=res.filter(x=>x.ok).length;
+  status('takemsg',`Saved ${ok} of ${res.length}.`,ok===res.length?'good':'bad');
+  $('takeres').innerHTML=res.filter(x=>!x.ok||x.checkpoint_error).map(x=>`<li><b>${esc(x.device)}</b>: ${x.ok?'saved, but the switch did not save its checkpoint ('+esc(x.checkpoint_error)+'), so this one cannot be restored':esc(x.error)}</li>`).join('');
+  await load();
+ }catch(e){status('takemsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;['takesel','takeall'].forEach(i=>$(i).disabled=false)}
+}
+$('takesel').addEventListener('click',()=>{const n=[...document.querySelectorAll('#devtab [data-dev]:checked')].map(c=>c.dataset.dev);if(!n.length){status('takemsg','Tick at least one device','bad');return}take(n)});
+$('takeall').addEventListener('click',()=>take(shown().map(d=>d.name)));
+$('scope').addEventListener('change',drawDevices);
+$('corp').addEventListener('change',()=>{try{localStorage.setItem('snapCorp',$('corp').value)}catch(e){}$('scope').value='all';fillScope();drawDevices();drawHistory()});
+$('hdev').addEventListener('change',drawHistory);
+
+// ---------- view and compare ----------
+function paint(text,isDiff){return text.split('\n').map(l=>{const e=esc(l);if(!isDiff)return e;
+ if(/^(\+\+\+|---|@@)/.test(l))return `<span class="h">${e}</span>`;if(l[0]==='+')return `<span class="a">${e}</span>`;if(l[0]==='-')return `<span class="d">${e}</span>`;return e}).join(isDiff?'':'\n')}
+async function view(h,against){
+ CUR=h;drawHistory();$('restore').hidden=true;$('viewer').hidden=false;
+ const others=HIST.filter(x=>x.device===h.device&&x.id!==h.id);
+ $('vagainst').innerHTML='<option value="">(none: show the whole config)</option>'+others.map(x=>`<option value="${esc(x.id)}"${x.id===against?' selected':''}>${esc(when(x.taken_at))}: ${esc(x.reason)}</option>`).join('');
+ $('vtitle').textContent=`${h.device}, ${when(h.taken_at)}`;$('vtext').textContent='Reading...';
+ const url=against?`/api/snapshots/${encodeURIComponent(h.device)}/${h.id}/diff?against=${encodeURIComponent(against)}`:`/api/snapshots/${encodeURIComponent(h.device)}/${h.id}`;
+ const r=await fetch(url,{cache:'no-store'});if(!r.ok){$('vtext').textContent=await errText(r);return}
+ const j=await r.json();
+ if(against){const o=HIST.find(x=>x.device===h.device&&x.id===against);
+  $('vnote').innerHTML=`Changes from ${esc(when(o&&o.taken_at))} to ${esc(when(h.taken_at))}: ${delta(j.delta)}. Lines that change on every read (timestamps, checksums) are left out.`;
+  $('vtext').innerHTML=j.diff?paint(j.diff,true):'No differences.'}
+ else{$('vnote').textContent=`${j.lines??''} lines. Passwords, keys and communities are masked.`;$('vtext').innerHTML=paint(j.config,false)}
+ $('viewer').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+$('vagainst').addEventListener('change',()=>CUR&&view(CUR,$('vagainst').value||null));
+$('vclose').addEventListener('click',()=>{$('viewer').hidden=true;CUR=null;drawHistory()});
+
+// ---------- restore ----------
+function openRestore(h){
+ RSNAP=h;DRYOK=false;$('viewer').hidden=true;$('restore').hidden=false;$('rconfirm').hidden=true;$('rgo').disabled=true;$('rout').textContent='';status('rmsg','Run a dry run first: it shows what the restore would change.');
+ $('rtitle').textContent=`Restore ${h.device} to ${when(h.taken_at)}`;$('rhow').textContent=HOW[h.platform]||'';
+ $('restore').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+async function restore(check){
+ if(RUN||!RSNAP)return;RUN=true;$('rdry').disabled=$('rgo').disabled=true;$('rconfirm').hidden=true;$('rout').textContent='';
+ status('rmsg',check?'Dry run...':'Restoring...');
+ try{
+  const r=await fetch(`/api/snapshots/${encodeURIComponent(RSNAP.device)}/${RSNAP.id}/restore?check=${check}`,{method:'POST'});
+  if(!r.ok){status('rmsg',await errText(r),'bad');return}
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  for(;;){const{value,done}=await rd.read();if(done)break;$('rout').textContent+=dec.decode(value,{stream:true});$('rout').scrollTop=$('rout').scrollHeight}
+  const code=($('rout').textContent.match(/\[finished, exit code (-?\d+)\]\s*$/)||[])[1];
+  if(check){DRYOK=code==='0';status('rmsg',DRYOK?'Dry run finished: check the lines above, then Restore.':`Dry run failed (exit code ${code??'?'})`,DRYOK?'good':'bad')}
+  else{status('rmsg',code==='0'?'Restored and saved. The config from just before the restore is in the history, so this can be undone.':`Restore failed (exit code ${code??'?'})`,code==='0'?'good':'bad');await load()}
+ }catch(e){status('rmsg','Lost the connection to automation1: '+e.message,'bad')}
+ finally{RUN=false;$('rdry').disabled=false;$('rgo').disabled=!DRYOK}
+}
+$('rdry').addEventListener('click',()=>restore(true));
+$('rgo').addEventListener('click',()=>{$('rconfirmtext').innerHTML=`Put <b>${esc(RSNAP.device)}</b> back to its config of <b>${esc(when(RSNAP.taken_at))}</b>? This changes the device now. A snapshot of its current config is taken first.`;$('rconfirm').hidden=false});
+$('ryes').addEventListener('click',()=>restore(false));
+$('rno').addEventListener('click',()=>$('rconfirm').hidden=true);
+$('rclose').addEventListener('click',()=>{$('restore').hidden=true;RSNAP=null});
+
+$('histab').addEventListener('click',async e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;const [dev,id]=b.closest('tr').dataset.row.split('/'),h=HIST.find(x=>x.device===dev&&x.id===id);if(!h)return;
+ if(b.dataset.act==='view')view(h,null);
+ if(b.dataset.act==='diff')view(h,h.previous);
+ if(b.dataset.act==='restore')openRestore(h);
+ if(b.dataset.act==='del'){if(!confirm(`Delete the snapshot of ${dev} taken ${when(h.taken_at)}? This cannot be undone.`))return;
+  const r=await fetch(`/api/snapshots/${encodeURIComponent(dev)}/${id}`,{method:'DELETE'});if(!r.ok){alert(await errText(r));return}
+  if(CUR&&CUR.id===id)$('viewer').hidden=true;await load()}
+});
+load();
+</script>
+<script src="sitenav.js"></script>
+<script src="copybox.js"></script>
+</body>
+</html>
