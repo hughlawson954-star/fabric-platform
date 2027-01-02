@@ -1,0 +1,13 @@
+{
+ "name": "SARISTA AP edge",
+ "fabric": "sarista_ap",
+ "platform": "eos",
+ "border": "AP-LEAF-02",
+ "bport": "Ethernet4",
+ "fw": "AP-FW-01",
+ "mgmt": "10.50.99.237",
+ "pool": "172.30.3.0/24",
+ "fw_asn": 65138,
+ "omode": "dhcp",
+ "oip": ""
+}
